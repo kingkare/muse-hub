@@ -357,6 +357,25 @@ export interface LiveRunItemOut {
   recent_steps: LiveRunStepOut[]
 }
 
+export interface AgentMuseQuotaOut {
+  agent_id: number
+  subscription_type: string | null
+  tier_id: string | null
+  tier_name: string | null
+  is_paid: boolean
+  percent_used: number | null
+  resets_at: number | null
+  quota_status: string | null
+  status_subtitle: string | null
+  usage_row_label: string | null
+  usage_row_value_label: string | null
+  topup_balance: number | null
+  topup_total: number | null
+  topup_row_label: string | null
+  topup_row_value_label: string | null
+  entry_point_cta_label: string | null
+}
+
 export interface AgentHealthResultOut {
   agent_id: number
   handle: string

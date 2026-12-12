@@ -4,6 +4,7 @@ import { Plus, MessageCircle, Globe, Settings2, Sparkles, Monitor, Brain, Settin
 import { agentApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
 import FleetProfileModal from '@/components/FleetProfileModal.vue'
+import AgentQuotaInline from '@/components/AgentQuotaInline.vue'
 import type { AgentHealthResultOut, AgentOut } from '@/types/muse'
 
 defineProps<{ agents: AgentOut[]; onlineCount: number }>()
@@ -113,6 +114,7 @@ function avatarColor(seed: number): string {
             <div class="p-2.5 rounded-lg bg-[#F7F8FA] border border-[#EEF0F4] text-xs text-[#4E5969] line-clamp-2 min-h-[44px]">
               {{ a.system_prompt?.trim() || '未单独设置人设（已自动启用默认团队协作守则，可去角色库一键赋予人设）' }}
             </div>
+            <AgentQuotaInline v-if="a.transport === 'muse_direct' && a.has_muse_cookie" :agent-id="a.id" />
             <div v-if="healthMap[a.id]" class="text-[11px] px-2.5 py-1 rounded-md border flex items-center justify-between" :class="healthMap[a.id].ok ? 'bg-[#E8F8E5] border-[#B7EB8F] text-[#237804]' : healthMap[a.id].refreshed ? 'bg-[#EBF2FF] border-[#BFD5FF] text-[#3370FF]' : 'bg-[#FEECEB] border-[#FECACA] text-[#CF1322]'">
               <span>{{ healthMap[a.id].ok ? 'VM 健康在线' : healthMap[a.id].refreshed ? 'Cookie 已自动无头续期' : (healthMap[a.id].error || healthMap[a.id].status) }}</span>
               <span v-if="healthMap[a.id].latency_ms" class="font-mono">{{ healthMap[a.id].latency_ms }}ms</span>

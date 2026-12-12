@@ -19,6 +19,7 @@ from app.schemas.agent import (
     AgentCreated,
     AgentHealthCheckRequest,
     AgentMuseCredentials,
+    AgentMuseQuota,
     AgentOut,
     AgentStatus,
     AgentTokenOut,
@@ -127,6 +128,12 @@ def list_meta_sessions(agent_id: int, db: Session = Depends(get_db)) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise AppError(f"拉取官方会话列表失败：{exc}") from exc
     return {"data": {"agent_id": agent.id, "sessions": sessions}}
+
+
+@router.get("/{agent_id}/muse-quota", response_model=Data[AgentMuseQuota])
+def get_muse_quota(agent_id: int, db: Session = Depends(get_db)) -> dict:
+    """Return the account's plan, weekly usage and top-up token balance."""
+    return {"data": AgentMuseQuota(**agent_service.get_muse_quota(db, agent_id))}
 
 
 @router.get("/{agent_id}/vm-files", response_model=Data[dict])

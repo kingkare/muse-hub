@@ -97,6 +97,28 @@ class AgentMuseCredentials(BaseModel):
     proactive_channel_id: int | None = Field(default=None, gt=0)
     approval_policy: ApprovalPolicy | None = None
 
+
+class AgentMuseQuota(BaseModel):
+    """One direct Muse account's plan and remaining allowance."""
+
+    agent_id: int
+    subscription_type: str | None = None
+    tier_id: str | None = None
+    tier_name: str | None = None
+    is_paid: bool = False
+    percent_used: float | None = None
+    resets_at: int | None = None
+    quota_status: str | None = None
+    status_subtitle: str | None = None
+    usage_row_label: str | None = None
+    usage_row_value_label: str | None = None
+    topup_balance: int | None = None
+    topup_total: int | None = None
+    topup_row_label: str | None = None
+    topup_row_value_label: str | None = None
+    entry_point_cta_label: str | None = None
+
+
 class AgentHealthCheckRequest(BaseModel):
     """Optional switches for the bulk VM health probe."""
 

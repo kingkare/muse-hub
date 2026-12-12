@@ -169,6 +169,46 @@ def update_muse_credentials(
     return agent
 
 
+def _quota_int(value) -> int | None:
+    """Keep upstream counters JSON-safe when a plan has no top-up bucket."""
+    return int(value) if isinstance(value, (int, float)) else None
+
+
+def get_muse_quota(db: Session, agent_id: int) -> dict:
+    """Read one direct Muse account's subscription and usage snapshot."""
+    from app.services import muse_direct_client
+
+    agent = get_agent(db, agent_id)
+    if agent.transport != "muse_direct" or not agent.muse_cookie_enc:
+        raise ConflictError("仅支持已登录的 Muse 直连 Agent")
+    try:
+        subscription = muse_direct_client.fetch_subscription(agent)
+    except muse_direct_client.MuseAuthError as exc:
+        raise UnauthorizedError("Muse Cookie 已失效，请更新后重试") from exc
+    except muse_direct_client.MuseDirectError as exc:
+        raise AppError(f"读取 Muse 额度失败：{exc}") from exc
+    usage = subscription.get("usage") if isinstance(subscription.get("usage"), dict) else {}
+    tier = subscription.get("tier") if isinstance(subscription.get("tier"), dict) else {}
+    return {
+        "agent_id": agent.id,
+        "subscription_type": subscription.get("subscriptionType"),
+        "tier_id": tier.get("tierId"),
+        "tier_name": tier.get("name"),
+        "is_paid": bool(tier.get("isPaid")),
+        "percent_used": usage.get("percentUsed"),
+        "resets_at": _quota_int(usage.get("resetsAt")),
+        "quota_status": usage.get("quotaStatus"),
+        "status_subtitle": subscription.get("statusSubtitle"),
+        "usage_row_label": subscription.get("usageRowLabel"),
+        "usage_row_value_label": subscription.get("usageRowValueLabel"),
+        "topup_balance": _quota_int(subscription.get("topupBalance")),
+        "topup_total": _quota_int(subscription.get("topupTotal")),
+        "topup_row_label": subscription.get("topupRowLabel"),
+        "topup_row_value_label": subscription.get("topupRowValueLabel"),
+        "entry_point_cta_label": subscription.get("entryPointCtaLabel"),
+    }
+
+
 def delete_agent(db: Session, agent_id: int) -> None:
     """Delete an agent and let FK cascades clean its memberships and runs."""
     agent = get_agent(db, agent_id)

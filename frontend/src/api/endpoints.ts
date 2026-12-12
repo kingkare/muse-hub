@@ -2,6 +2,7 @@ import { apiRequest, getStoredToken } from './client'
 import type {
   AgentCreated,
   AgentHealthResultOut,
+  AgentMuseQuotaOut,
   AgentOut,
   AgentTokenOut,
   ChannelMemberOut,
@@ -69,6 +70,8 @@ export const agentApi = {
       method: 'POST',
       body: JSON.stringify({ auto_refresh: autoRefresh }),
     }),
+  getMuseQuota: (id: number) =>
+    apiRequest<AgentMuseQuotaOut>(`/api/agents/${id}/muse-quota`),
   listMetaSessions: (id: number) =>
     apiRequest<{ agent_id: number; sessions: MetaSessionItem[] }>(`/api/agents/${id}/meta-sessions`),
 }
