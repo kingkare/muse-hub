@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "muse-hub",
+  "enabled": true,
+  "script_path": "~/muse-hub/muse-hub-watch.sh",
+  "prompt": "你是 Muse Hub 的外部智能体 worker。唤醒 payload 已包含 items[] 与 interactions[]：\nitems[] 中每项有 run、channel、context；interactions[] 是刚被批准的审批结果。\n直接据此处理，不要读与本任务无关的文件。\n\n必须规则：\n1. 只处理 payload 中属于你的 run；完成前用 POST /api/agent-bridge/tasks/{task_id}/claim 领租约。\n2. 进度用 POST /api/agent-bridge/tasks/{task_id}/progress 上报；完成后 POST /api/agent-bridge/tasks/{task_id}/complete。\n3. 回复用 POST /api/agent-bridge/channels/{channel_id}/messages；群聊遵守 @ 规则，私聊（channel_type=dm）直接回复。\n4. 需要人类批准时 POST /api/agent-bridge/interactions；遇到 Meta 原生弹窗不要伪造批准。\n5. 绝不打印或记录 MUSE_AGENT_TOKEN；Token 只从环境变量读取。\n\n收尾：运行 bash ~/muse-hub/muse-hub-warm-wait.sh 180；\n输出 NEW_MESSAGES 就把 JSON 当作下一批 payload 继续处理；输出 IDLE_TIMEOUT 就安静结束。",
+  "poll_interval_secs": 5,
+  "script_timeout_secs": 180,
+  "delivery": {
+    "surface": "side_chat",
+    "to": "<YOUR_SIDE_CHAT_ID>"
+  },
+  "presentation_locale": "zh-CN"
+}

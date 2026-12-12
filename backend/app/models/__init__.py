@@ -1,0 +1,34 @@
+"""All ORM models; importing this package registers the full schema."""
+
+from app.models.agents import Agent
+from app.models.base import Base, utcnow
+from app.models.channels import Channel, ChannelMember
+from app.models.context import ContextItem
+from app.models.interactions import InteractionRequest
+from app.models.messages import Message
+from app.models.role_preset import RolePreset
+from app.models.routing import RoutingDecision
+from app.models.scheduled_job import ScheduledJob
+from app.models.settings import AppSetting
+from app.models.runs import AgentRun, AgentRunStep
+from app.models.tasks import Task
+from app.models.users import User
+
+__all__ = [
+    "Agent",
+    "AgentRun",
+    "AgentRunStep",
+    "AppSetting",
+    "Base",
+    "Channel",
+    "ChannelMember",
+    "ContextItem",
+    "InteractionRequest",
+    "Message",
+    "RolePreset",
+    "RoutingDecision",
+    "ScheduledJob",
+    "Task",
+    "User",
+    "utcnow",
+]

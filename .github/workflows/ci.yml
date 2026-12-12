@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Run tests
+        working-directory: backend
+        run: pytest -q
+      - name: Function length gate (<= 50 lines)
+        run: |
+          python - <<'PY'
+          import ast, pathlib, sys
+          bad = [
+              (p.as_posix(), n.name, n.end_lineno - n.lineno + 1)
+              for root in ("backend/app", "backend/tests", "backend/scripts")
+              for p in pathlib.Path(root).rglob("*.py")
+              for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+              if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.end_lineno - n.lineno + 1 > 50
+          ]
+          print(bad)
+          sys.exit(1 if bad else 0)
+          PY
+      - name: Smoke suite (sandbox)
+        working-directory: backend
+        run: python scripts/smoke_full_e2e.py --local --mode sandbox --password "ci-smoke-pass-123"
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install and build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Vue file length gate (<= 300 lines)
+        run: |
+          bad=$(find frontend/src -name '*.vue' -print0 | xargs -0 wc -l | awk '$2 != "total" && $1 > 300')
+          if [ -n "$bad" ]; then echo "$bad"; exit 1; fi

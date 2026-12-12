@@ -1,0 +1,77 @@
+export interface MarkdownBlock {
+  kind: 'text' | 'code'
+  lang?: string
+  content: string
+  html?: string
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function renderInline(line: string): string {
+  let out = escapeHtml(line)
+  // Inline code first so mentions/stars inside code are untouched
+  const codeSlots: string[] = []
+  out = out.replace(/`([^`\n]+)`/g, (_m, code: string) => {
+    const idx = codeSlots.push(
+      `<code class="px-1.5 py-0.5 rounded bg-[#EEF1F7] text-[#C7254E] font-mono text-[12px]">${code}</code>`,
+    ) - 1
+    return `\u0000CODE${idx}\u0000`
+  })
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-semibold text-[#111827]">$1</strong>')
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+  out = out.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-[#3370FF] underline hover:opacity-80">$1</a>',
+  )
+  out = out.replace(
+    /(^|[\s(])(https?:\/\/[^\s<)]+)/g,
+    '$1<a href="$2" target="_blank" rel="noopener noreferrer" class="text-[#3370FF] underline hover:opacity-80 break-all">$2</a>',
+  )
+  out = out.replace(
+    /(^|[\s，。、：（(])(@[a-zA-Z0-9][a-zA-Z0-9_-]*)/g,
+    '$1<span class="inline-block px-1.5 py-0 rounded bg-[#E1EAFF] text-[#245BDB] font-medium text-[13px]">$2</span>',
+  )
+  out = out.replace(/\u0000CODE(\d+)\u0000/g, (_m, i: string) => codeSlots[Number(i)] || '')
+  return out
+}
+
+function renderTextSegment(segment: string): string {
+  const lines = segment.split('\n')
+  return lines
+    .map((line) => {
+      if (/^###\s+/.test(line)) return `<div class="font-semibold text-[14px] text-[#1F2329] mt-1.5">${renderInline(line.slice(4))}</div>`
+      if (/^##\s+/.test(line)) return `<div class="font-semibold text-[15px] text-[#1F2329] mt-1.5">${renderInline(line.slice(3))}</div>`
+      if (/^[-*]\s+/.test(line)) return `<div class="pl-3 relative before:content-['•'] before:absolute before:left-0 before:text-[#3370FF]">${renderInline(line.slice(2))}</div>`
+      if (/^\d+\.\s+/.test(line)) return `<div class="pl-1">${renderInline(line)}</div>`
+      if (!line.trim()) return '<div class="h-1.5"></div>'
+      return `<div>${renderInline(line)}</div>`
+    })
+    .join('')
+}
+
+export function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
+  const text = (raw || '').replace(/\r\n/g, '\n').replace(/\[\[hatch_[a-zA-Z0-9_.:-]+\]\]/g, '').trim()
+  const blocks: MarkdownBlock[] = []
+  const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g
+  let last = 0
+  let match: RegExpExecArray | null
+  while ((match = fenceRe.exec(text)) !== null) {
+    if (match.index > last) {
+      const pre = text.slice(last, match.index).trim()
+      if (pre) blocks.push({ kind: 'text', content: pre, html: renderTextSegment(pre) })
+    }
+    blocks.push({ kind: 'code', lang: match[1] || 'text', content: match[2].replace(/\n$/, '') })
+    last = fenceRe.lastIndex
+  }
+  const tail = text.slice(last).trim()
+  if (tail || blocks.length === 0) {
+    blocks.push({ kind: 'text', content: tail, html: renderTextSegment(tail) })
+  }
+  return blocks
+}

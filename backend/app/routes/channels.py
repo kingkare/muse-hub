@@ -1,0 +1,316 @@
+"""Admin channel, membership, DM, mute and message endpoints."""
+
+import asyncio
+import logging
+from types import SimpleNamespace
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Query, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy.orm import Session
+
+from app.core.db import get_db
+from app.core.exceptions import NotFoundError
+from app.models import Agent, AgentRun, Message, User
+from app.realtime.hub import manager
+from app.routes.deps import bearer_scheme, require_admin
+from app.schemas.channel import (
+    ChannelCreate,
+    ChannelMemberAdd,
+    ChannelMemberOut,
+    ChannelMuteOut,
+    ChannelMuteRequest,
+    ChannelOut,
+    ChannelType,
+    ChannelUpdate,
+    ChannelMemberUpdate,
+    ClearMessagesRequest,
+    StopGeneratingRequest,
+)
+from app.schemas.common import Data, DeletedOut, Page
+from app.schemas.message import MessageCreate, MessageCreated, MessageOut, MessagePage, MessageRetryRequest
+from app.schemas.secret import SecretDispatchCreate
+from app.services import (
+    agent_service, bridge_service, channel_service, context_service, export_service, live_status_service,
+    message_service, muse_direct_client, router_service, secret_service,
+)
+
+logger = logging.getLogger("muse.channels")
+
+router = APIRouter(
+    prefix="/api/channels", tags=["channels"], dependencies=[Depends(require_admin)]
+)
+
+
+def _channel_out(db: Session, channel) -> ChannelOut:
+    """Convert a channel row into its DTO."""
+    return ChannelOut.model_validate(channel_service.channel_to_dict(db, channel))
+
+
+def _message_out(message: Message) -> MessageOut:
+    """Convert a message row into its DTO."""
+    return MessageOut.model_validate(message)
+
+
+@router.get("", response_model=Data[Page[ChannelOut]])
+def list_channels(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    channel_type: ChannelType | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    """List channels, optionally filtered by group/dm type."""
+    channels, total = channel_service.list_channels(db, page, page_size, channel_type)
+    items = [_channel_out(db, channel) for channel in channels]
+    return {"data": {"items": items, "total": total, "page": page, "page_size": page_size}}
+
+
+@router.post("", response_model=Data[ChannelOut], status_code=201)
+def create_channel(payload: ChannelCreate, db: Session = Depends(get_db)) -> dict:
+    """Create a group channel."""
+    channel = channel_service.create_channel(db, payload)
+    return {"data": _channel_out(db, channel)}
+
+
+@router.post("/dm/{agent_id}", response_model=Data[ChannelOut])
+def get_or_create_dm(agent_id: int, db: Session = Depends(get_db)) -> dict:
+    """Get or lazily create the 1v1 DM with an agent."""
+    channel = channel_service.get_or_create_dm(db, agent_id)
+    return {"data": _channel_out(db, channel)}
+
+
+@router.post("/{channel_id}/members", response_model=Data[ChannelMemberOut], status_code=201)
+def add_member(
+    channel_id: int, payload: ChannelMemberAdd, db: Session = Depends(get_db)
+) -> dict:
+    """Add an agent to a channel."""
+    member = channel_service.add_member(db, channel_id, payload.agent_id, payload.auto_reply)
+    agent = agent_service.get_agent(db, payload.agent_id)
+    return {"data": ChannelMemberOut(
+        id=member.id, agent_id=agent.id, handle=agent.handle,
+        display_name=agent.display_name, auto_reply=member.auto_reply, joined_at=member.joined_at,
+    )}
+
+
+@router.delete("/{channel_id}/members/{agent_id}", response_model=Data[DeletedOut])
+def remove_member(channel_id: int, agent_id: int, db: Session = Depends(get_db)) -> dict:
+    """Remove an agent from a channel."""
+    channel_service.remove_member(db, channel_id, agent_id)
+    return {"data": DeletedOut(id=agent_id)}
+
+
+@router.post("/{channel_id}/mute", response_model=Data[ChannelMuteOut])
+async def mute_channel(
+    channel_id: int, payload: ChannelMuteRequest, db: Session = Depends(get_db)
+) -> dict:
+    """Mute a channel and cancel its queued runs immediately."""
+    channel, cancelled = channel_service.set_muted(db, channel_id, payload.muted)
+    data = ChannelMuteOut(**channel_service.channel_to_dict(db, channel), cancelled_runs=len(cancelled))
+    await manager.broadcast(
+        channel.id, "channel.muted",
+        {"is_muted": channel.is_muted, "cancelled_runs": len(cancelled), "cancelled_run_ids": cancelled},
+    )
+    return {"data": data}
+
+
+@router.get("/{channel_id}/messages", response_model=Data[MessagePage])
+def list_messages(
+    channel_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    thread_id: int | None = Query(default=None, gt=0),
+    after_id: int | None = Query(default=None, gt=0),
+    before_id: int | None = Query(default=None, gt=0),
+    db: Session = Depends(get_db),
+) -> dict:
+    """List messages with after_id priority, before_id lookback or latest page."""
+    messages, total, has_more = channel_service.list_messages(
+        db, channel_id, page, page_size, thread_id, after_id, before_id)
+    items = [_message_out(message) for message in messages]
+    return {"data": {"items": items, "total": total, "page": page,
+                     "page_size": page_size, "has_more": has_more}}
+
+
+@router.post("/{channel_id}/messages", response_model=Data[MessageCreated], status_code=201)
+async def create_message(
+    channel_id: int,
+    payload: MessageCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+) -> dict:
+    """Post a human message and route it through mentions/DM/discuss logic."""
+    channel = channel_service.get_channel(db, channel_id)
+    message, result = router_service.post_human_message(db, channel, user, payload)
+    context_service.maybe_compress_thread(db, channel.id, message.thread_id)
+    data = MessageCreated(
+        **MessageOut.model_validate(message).model_dump(),
+        triggered_agent_ids=result["triggered_agent_ids"],
+        routing_strategy=result["routing_strategy"],
+        hop_limit_reached=result["hop_limit_reached"],
+    )
+    await bridge_service.broadcast_message_result(db, message, result)
+    return {"data": data}
+
+
+@router.patch("/{channel_id}", response_model=Data[ChannelOut])
+async def update_channel(channel_id: int, payload: ChannelUpdate, db: Session = Depends(get_db)) -> dict:
+    """Patch channel metadata or mute state."""
+    channel, cancelled = channel_service.update_channel(db, channel_id, payload)
+    if "is_muted" in payload.model_dump(exclude_unset=True):
+        await manager.broadcast(
+            channel.id, "channel.muted",
+            {"is_muted": channel.is_muted, "cancelled_runs": len(cancelled), "cancelled_run_ids": cancelled},
+        )
+    return {"data": _channel_out(db, channel)}
+
+
+@router.delete("/{channel_id}", response_model=Data[DeletedOut])
+async def delete_channel(channel_id: int, db: Session = Depends(get_db)) -> dict:
+    """Delete a custom channel and broadcast its removal."""
+    channel_service.delete_channel(db, channel_id)
+    await manager.broadcast(channel_id, "channel.deleted", {"id": channel_id})
+    return {"data": DeletedOut(id=channel_id)}
+
+
+@router.post("/{channel_id}/clear-messages", response_model=Data[dict])
+async def clear_messages(
+    channel_id: int, payload: ClearMessagesRequest | None = None, db: Session = Depends(get_db)
+) -> dict:
+    """Clear a channel timeline and optionally its pinned context."""
+    body = payload or ClearMessagesRequest()
+    deleted = channel_service.clear_messages(db, channel_id, body.keep_pinned_context)
+    await manager.broadcast(channel_id, "channel.cleared", {"channel_id": channel_id, "deleted": deleted})
+    return {"data": {"channel_id": channel_id, "deleted": deleted}}
+
+
+@router.patch("/{channel_id}/members/{agent_id}", response_model=Data[ChannelMemberOut])
+async def update_member(
+    channel_id: int, agent_id: int, payload: ChannelMemberUpdate, db: Session = Depends(get_db)
+) -> dict:
+    """Toggle one member auto-reply setting."""
+    member = channel_service.update_member_auto_reply(db, channel_id, agent_id, payload.auto_reply)
+    agent = agent_service.get_agent(db, agent_id)
+    data = ChannelMemberOut(
+        id=member.id, agent_id=agent.id, handle=agent.handle,
+        display_name=agent.display_name, auto_reply=member.auto_reply, joined_at=member.joined_at,
+    )
+    await manager.broadcast(channel_id, "member.updated", data.model_dump(mode="json"))
+    return {"data": data}
+
+
+@router.post("/{channel_id}/stop-generating", response_model=Data[dict])
+async def stop_generating(
+    channel_id: int, payload: StopGeneratingRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Cancel queued work and interrupt running direct agents immediately."""
+    from app.services import muse_direct_runner
+
+    body = payload or StopGeneratingRequest()
+    queued, snapshots = channel_service.stop_generating(db, channel_id, body.agent_id)
+    interrupted: set[int] = set()
+    for item in snapshots:
+        muse_direct_runner.interrupt_agent(item["agent_id"])
+        interrupted.add(item["agent_id"])
+        await _cancel_remote_run(item)
+        await manager.broadcast(channel_id, "agent.run", {
+            "id": item["run_id"], "agent_id": item["agent_id"], "status": "cancelled",
+        })
+        await manager.broadcast(channel_id, "agent.status", {
+            "agent_id": item["agent_id"], "status": "idle", "current_step": "已手动停止",
+        })
+    if body.agent_id is not None and body.agent_id not in interrupted:
+        muse_direct_runner.interrupt_agent(body.agent_id)
+    elif not snapshots:
+        from sqlalchemy import select
+        from app.models import ChannelMember
+
+        for aid in db.scalars(select(ChannelMember.agent_id).where(ChannelMember.channel_id == channel_id)).all():
+            muse_direct_runner.interrupt_agent(aid)
+    cancelled_ids = queued + [snapshot["run_id"] for snapshot in snapshots]
+    return {"data": {"channel_id": channel_id, "cancelled_run_ids": cancelled_ids}}
+
+
+async def _cancel_remote_run(item: dict) -> None:
+    """Best-effort remote cancellation for one running direct agent."""
+    if item["transport"] != "muse_direct" or not item["has_cookie"]:
+        return
+    snapshot = SimpleNamespace(
+        id=item["agent_id"], handle=item["handle"], muse_cookie_enc=item["muse_cookie_enc"],
+        muse_proxy_url=item["muse_proxy_url"], muse_session_id=item["muse_session_id"],
+    )
+    try:
+        await asyncio.to_thread(
+            muse_direct_client.cancel_chat, snapshot, session_id=item["muse_session_id"] or None
+        )
+    except Exception as error:  # pragma: no cover - remote best effort
+        logger.warning("cancel_chat failed for agent %s: %s", item["agent_id"], error)
+
+
+@router.post("/{channel_id}/secret-dispatch", response_model=Data[MessageOut], status_code=201)
+async def secret_dispatch(
+    channel_id: int, payload: SecretDispatchCreate, db: Session = Depends(get_db)
+) -> dict:
+    """Send a one-shot secret without persisting its plaintext."""
+    channel = channel_service.get_channel(db, channel_id)
+    message, delivery = secret_service.create_dispatch(db, channel, payload)
+    if message is None:
+        raise NotFoundError("目标智能体不存在")
+    db.commit()
+    db.refresh(message)
+    await manager.broadcast(channel_id, "message.created", _message_out(message).model_dump(mode="json"))
+    secret_service.schedule_delivery(delivery)
+    return {"data": _message_out(message)}
+
+
+@router.post("/{channel_id}/messages/{message_id}/retry", response_model=Data[dict])
+async def retry_message(
+    channel_id: int, message_id: int, payload: MessageRetryRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Requeue a failed run for the agent behind a message."""
+    body = payload or MessageRetryRequest()
+    run = message_service.retry_message(db, channel_id, message_id, body)
+    await manager.broadcast(channel_id, "agent.run", {
+        "id": run.id, "agent_id": run.agent_id, "status": "queued", "trigger_message_id": run.trigger_message_id,
+    })
+    return {"data": {"run_id": run.id, "agent_id": run.agent_id, "status": run.status}}
+
+
+@router.get("/{channel_id}/live-status", response_model=Data[dict])
+def get_live_status(channel_id: int, db: Session = Depends(get_db)) -> dict:
+    """Return queued and running agents with live progress for this channel."""
+    return {"data": live_status_service.channel_live_status(db, channel_id)}
+
+
+@router.get("/{channel_id}", response_model=Data[ChannelOut])
+def get_channel(channel_id: int, db: Session = Depends(get_db)) -> dict:
+    """Return a channel and its members."""
+    channel = channel_service.get_channel(db, channel_id)
+    return {"data": _channel_out(db, channel)}
+
+
+export_router = APIRouter(prefix="/api/channels", tags=["channels"])
+
+
+@export_router.get("/{channel_id}/export")
+def export_channel(
+    channel_id: int,
+    format: str = Query(default="markdown"),
+    ticket: str | None = None,
+    token: str | None = None,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Export a channel transcript as a Markdown attachment."""
+    from app.routes.media import _media_user
+
+    _media_user(token, credentials, db, ticket=ticket)
+    if format.lower() != "markdown":
+        from app.core.exceptions import AppError
+
+        raise AppError("仅支持 format=markdown")
+    content, filename = export_service.build_markdown(db, channel_id)
+    encoded = quote(filename)
+    headers = {"Content-Disposition": f"attachment; filename=\"{encoded}\"; filename*=UTF-8''{encoded}"}
+    return Response(content=content, media_type="text/markdown; charset=utf-8", headers=headers)

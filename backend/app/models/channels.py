@@ -1,0 +1,49 @@
+"""Channel and channel-membership models."""
+
+from datetime import datetime
+
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
+
+
+class Channel(IdMixin, CreatedAtMixin, Base):
+    """A group room or a one-to-one DM shared by humans and agents."""
+
+    __tablename__ = "channels"
+    __table_args__ = (
+        CheckConstraint("max_hops BETWEEN 1 AND 50", name="ck_channels_max_hops"),
+        CheckConstraint("channel_type IN ('group', 'dm')", name="ck_channels_type"),
+    )
+
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    topic: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    channel_type: Mapped[str] = mapped_column(String(16), default="group", nullable=False)
+    dm_agent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), unique=True, nullable=True
+    )
+    is_muted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    max_hops: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
+
+
+class ChannelMember(IdMixin, Base):
+    """Agent membership and auto-reply switch for one channel."""
+
+    __tablename__ = "channel_members"
+    __table_args__ = (
+        UniqueConstraint("channel_id", "agent_id", name="uq_channel_members_channel_agent"),
+    )
+
+    channel_id: Mapped[int] = mapped_column(
+        ForeignKey("channels.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    agent_id: Mapped[int] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    auto_reply: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    meta_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )

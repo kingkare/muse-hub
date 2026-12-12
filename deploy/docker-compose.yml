@@ -1,0 +1,29 @@
+services:
+  muse-hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: muse-hub
+    ports:
+      - "8910:8910"
+    # Linux 宿主机如需复用本机 127.0.0.1 代理，可使用 host.docker.internal（已配置）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    init: true
+    shm_size: "1gb"
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      STATIC_DIR: /app/static
+      NOVNC_DIR: /usr/share/novnc
+      DB_PATH: /app/data/muse.db
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8910/api/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+deploy/.env
+backend/.env
+backend/.venv
+backend/.pytest_cache
+backend/data
+backend/tests
+deploy/data
+frontend/node_modules
+**/__pycache__
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+docs/

@@ -1,0 +1,19 @@
+# secrets
+.env
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# coverage
+.coverage
+htmlcov/

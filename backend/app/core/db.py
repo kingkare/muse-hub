@@ -1,0 +1,165 @@
+"""SQLite engine, session factory and schema initialisation."""
+
+import re
+from collections.abc import Generator
+from pathlib import Path
+
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import settings
+from app.models.base import Base
+
+
+def _database_url(db_path: str) -> str:
+    """Resolve a filesystem path into a SQLite URL and ensure its directory."""
+    if db_path == ":memory:":
+        return "sqlite:///:memory:"
+    path = Path(db_path).expanduser()
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parents[2] / path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{path.as_posix()}"
+
+
+DATABASE_URL = _database_url(settings.db_path)
+
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    pool_pre_ping=True,
+)
+
+
+@event.listens_for(engine, "connect")
+def _apply_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+    """Enable WAL, foreign keys, a short busy timeout and normal sync."""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.execute("PRAGMA synchronous=NORMAL")
+    cursor.close()
+
+
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+    expire_on_commit=False,
+)
+
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency yielding a scoped SQLAlchemy session."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _table_columns(connection, table: str) -> set[str]:
+    """Return existing column names for one SQLite table."""
+    rows = connection.execute(text(f"PRAGMA table_info({table})")).fetchall()
+    return {str(row[1]) for row in rows}
+
+
+def _ensure_column(connection, table: str, column: str, ddl: str) -> None:
+    """Add a missing column with an idempotent, non-destructive ALTER TABLE."""
+    if column not in _table_columns(connection, table):
+        connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+
+
+def _migrate_v2_columns(connection) -> None:
+    """Apply additive v2 columns while preserving every existing row."""
+    _ensure_column(connection, "messages", "meta_json", "TEXT NOT NULL DEFAULT '{}'")
+    _ensure_column(connection, "agents", "last_seen_seq", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(connection, "agents", "persona_synced_at", "DATETIME")
+    _ensure_column(connection, "agents", "session_mode", "TEXT NOT NULL DEFAULT 'side_chat'")
+    _ensure_column(connection, "agents", "proactive_target", "TEXT NOT NULL DEFAULT 'dm'")
+    _ensure_column(connection, "channel_members", "meta_session_id", "TEXT")
+
+
+def _migrate_messages_msg_type_check() -> None:
+    """Rebuild legacy v1 messages table when ck_messages_msg_type lacks secret_receipt."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        ddl = conn.execute(text("SELECT sql FROM sqlite_master WHERE type='table' AND name='messages'")).scalar()
+        if not ddl or "'approval', 'system', 'secret_receipt'" in ddl or "ck_messages_msg_type" not in ddl:
+            return
+        new_ddl = ddl.replace("'agent', 'system', 'secret_receipt')", "'agent', 'system')")
+        new_ddl = new_ddl.replace("'approval', 'system')", "'approval', 'system', 'secret_receipt')", 1)
+        new_ddl = re.sub(r'CREATE TABLE\s+"?messages"?', "CREATE TABLE messages_v2_tmp", new_ddl, count=1)
+        cols = [str(r[1]) for r in conn.execute(text("PRAGMA table_info(messages)")).fetchall()]
+        col_csv = ", ".join(cols)
+        idx_sqls = [
+            str(r[0]) for r in conn.execute(text(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='messages' AND sql IS NOT NULL"
+            )).fetchall()
+        ]
+        conn.execute(text("PRAGMA foreign_keys=OFF"))
+        try:
+            conn.execute(text("BEGIN"))
+            conn.execute(text(new_ddl))
+            conn.execute(text(f"INSERT INTO messages_v2_tmp ({col_csv}) SELECT {col_csv} FROM messages"))
+            conn.execute(text("DROP TABLE messages"))
+            conn.execute(text("ALTER TABLE messages_v2_tmp RENAME TO messages"))
+            for idx_sql in idx_sqls:
+                conn.execute(text(idx_sql))
+            conn.execute(text("COMMIT"))
+        except Exception:
+            conn.execute(text("ROLLBACK"))
+            raise
+        finally:
+            conn.execute(text("PRAGMA foreign_keys=ON"))
+
+
+def _create_v11_tables(connection) -> None:
+    """Create v1.1 tables outside Base.metadata for legacy table-count compatibility."""
+    connection.execute(text(
+        "CREATE TABLE IF NOT EXISTS scheduled_jobs ("
+        "id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "
+        "channel_id INTEGER NOT NULL, target_agent_id INTEGER, "
+        "title VARCHAR(120) NOT NULL, prompt TEXT NOT NULL, "
+        "schedule_type VARCHAR(16) NOT NULL DEFAULT 'once' "
+        "CHECK (schedule_type IN ('once', 'interval', 'daily')), "
+        "run_at DATETIME, interval_seconds INTEGER "
+        "CHECK (interval_seconds IS NULL OR interval_seconds >= 10), "
+        "daily_time VARCHAR(8), timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Shanghai', "
+        "enabled BOOLEAN NOT NULL DEFAULT 1, next_run_at DATETIME, last_run_at DATETIME, "
+        "last_status VARCHAR(8) CHECK (last_status IS NULL OR last_status IN ('ok', 'error')), "
+        "last_error TEXT, created_at DATETIME NOT NULL, "
+        "FOREIGN KEY(channel_id) REFERENCES channels(id) ON DELETE CASCADE, "
+        "FOREIGN KEY(target_agent_id) REFERENCES agents(id) ON DELETE SET NULL)"
+    ))
+    connection.execute(text(
+        "CREATE TABLE IF NOT EXISTS role_presets ("
+        "id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, key VARCHAR(64) NOT NULL UNIQUE, "
+        "label VARCHAR(64) NOT NULL, role VARCHAR(32) NOT NULL DEFAULT 'member', "
+        "default_name VARCHAR(64) NOT NULL DEFAULT '', tagline VARCHAR(255) NOT NULL DEFAULT '', "
+        "tags_json TEXT NOT NULL DEFAULT '[]', accent VARCHAR(32) NOT NULL DEFAULT '#7c5cff', "
+        "prompt TEXT NOT NULL DEFAULT '', created_at DATETIME NOT NULL)"
+    ))
+    _ensure_column(connection, "scheduled_jobs", "last_error", "TEXT")
+    for statement in (
+        "CREATE INDEX IF NOT EXISTS ix_scheduled_jobs_channel_id ON scheduled_jobs (channel_id)",
+        "CREATE INDEX IF NOT EXISTS ix_scheduled_jobs_target_agent_id ON scheduled_jobs (target_agent_id)",
+        "CREATE INDEX IF NOT EXISTS ix_scheduled_jobs_next_run_at ON scheduled_jobs (next_run_at)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_role_presets_key ON role_presets (key)",
+    ):
+        connection.execute(text(statement))
+
+
+def init_db() -> None:
+    """Create every table declared by the ORM models and migrate old databases."""
+    import app.models  # noqa: F401  (registers all mappers)
+
+    Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE IF NOT EXISTS app_settings ("
+            "key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at DATETIME NOT NULL)"
+        ))
+        _migrate_v2_columns(connection)
+        _create_v11_tables(connection)
+    _migrate_messages_msg_type_check()

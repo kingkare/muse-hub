@@ -1,0 +1,202 @@
+"""Agent registry business logic."""
+
+import json
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.exceptions import ConflictError, NotFoundError, UnauthorizedError
+from app.core.security import encrypt_secret, generate_agent_token, hash_agent_token
+from app.models import Agent, Channel, ChannelMember
+from app.schemas.agent import AgentCreate, AgentMuseCredentials, AgentUpdate
+
+
+def _initial_status(transport: str, has_cookie: bool = False) -> str:
+    """Hosted/direct agents start ready; token-backed agents must handshake."""
+    if transport == "hosted":
+        return "idle"
+    if transport == "muse_direct":
+        return "idle" if has_cookie else "auth_expired"
+    return "pending_handshake"
+
+
+def get_agent(db: Session, agent_id: int) -> Agent:
+    """Fetch an agent or raise a 404 business error."""
+    agent = db.get(Agent, agent_id)
+    if agent is None:
+        raise NotFoundError(f"智能体 {agent_id} 不存在")
+    return agent
+
+
+def create_agent(db: Session, payload: AgentCreate) -> tuple[Agent, str]:
+    """Persist a new agent and return the only plaintext token it will ever see."""
+    if db.scalar(select(Agent.id).where(Agent.handle == payload.handle)) is not None:
+        raise ConflictError(f"handle @{payload.handle} 已被占用")
+    token = generate_agent_token()
+    data = payload.model_dump()
+    capabilities = data.pop("capabilities")
+    muse_cookie = data.pop("muse_cookie", None)
+    if muse_cookie:
+        data["muse_cookie_enc"] = encrypt_secret(muse_cookie)
+    agent = Agent(
+        **data,
+        status=_initial_status(payload.transport, bool(muse_cookie)),
+        capabilities_json=json.dumps(capabilities, ensure_ascii=False),
+        token_hash=hash_agent_token(token),
+    )
+    db.add(agent)
+    try:
+        db.flush()
+        if payload.transport in ("hosted", "muse_direct"):
+            general = db.scalar(select(Channel).where(Channel.slug == "general"))
+            if general is not None:
+                db.add(ChannelMember(channel_id=general.id, agent_id=agent.id, auto_reply=True))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError(f"handle @{payload.handle} 已被占用") from exc
+    db.refresh(agent)
+    return agent, token
+
+
+def list_agents(
+    db: Session,
+    page: int,
+    page_size: int,
+    status: str | None = None,
+    transport: str | None = None,
+) -> tuple[list[Agent], int]:
+    """Return one page of agents plus the filtered total."""
+    conditions = []
+    if status:
+        conditions.append(Agent.status == status)
+    if transport:
+        conditions.append(Agent.transport == transport)
+    statement = select(Agent)
+    count_statement = select(func.count()).select_from(Agent)
+    if conditions:
+        statement = statement.where(*conditions)
+        count_statement = count_statement.where(*conditions)
+    statement = statement.order_by(Agent.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    agents = list(db.scalars(statement).all())
+    total = int(db.scalar(count_statement) or 0)
+    return agents, total
+
+
+def update_agent(db: Session, agent_id: int, payload: AgentUpdate) -> Agent:
+    """Patch mutable agent metadata without allowing handle changes."""
+    agent = get_agent(db, agent_id)
+    data = payload.model_dump(exclude_unset=True)
+    capabilities = data.pop("capabilities", None)
+    for field in ("display_name", "role", "system_prompt"):
+        if field in data and data[field] is None:
+            data.pop(field)
+    for field, value in data.items():
+        setattr(agent, field, value)
+    if capabilities is not None:
+        agent.capabilities_json = json.dumps(capabilities, ensure_ascii=False)
+    db.commit()
+    db.refresh(agent)
+    return agent
+
+
+def rotate_agent_token(db: Session, agent_id: int) -> tuple[Agent, str]:
+    """Replace the stored hash; external agents must handshake again."""
+    agent = get_agent(db, agent_id)
+    token = generate_agent_token()
+    agent.token_hash = hash_agent_token(token)
+    if agent.transport not in ("hosted", "muse_direct"):
+        agent.status = "pending_handshake"
+        agent.handshaked_at = None
+    db.commit()
+    db.refresh(agent)
+    return agent, token
+
+
+def update_muse_credentials(
+    db: Session, agent_id: int, payload: AgentMuseCredentials
+) -> Agent:
+    """Validate and hot-update a direct Muse cookie, proxy or YOLO policy."""
+    from app.services import muse_direct_client
+
+    agent = get_agent(db, agent_id)
+    if agent.transport != "muse_direct":
+        raise ConflictError("只有 muse_direct 智能体支持 Muse 凭据")
+    data = payload.model_dump(exclude_unset=True)
+    cookie = data.pop("muse_cookie", None)
+    if cookie is not None:
+        agent.muse_cookie_enc = encrypt_secret(cookie) if cookie else None
+    for field in ("muse_proxy_url", "muse_session_id", "session_mode", "proactive_target", "approval_policy"):
+        if field in data and data[field] is not None or field in ("muse_proxy_url", "muse_session_id") and field in data:
+            setattr(agent, field, data[field])
+    try:
+        muse_direct_client.validate_credentials(agent)
+    except muse_direct_client.MuseAuthError as exc:
+        agent.status = "auth_expired"
+        db.commit()
+        raise UnauthorizedError("Muse Cookie 已失效，请更新后重试") from exc
+    except Exception as exc:
+        db.rollback()
+        raise ConflictError("Muse 凭据校验失败，请检查 Cookie 或代理") from exc
+    agent.status = "idle"
+    agent.current_step = "Muse 凭据已热更新"
+    db.commit()
+    db.refresh(agent)
+    return agent
+
+
+def delete_agent(db: Session, agent_id: int) -> None:
+    """Delete an agent and let FK cascades clean its memberships and runs."""
+    agent = get_agent(db, agent_id)
+    db.delete(agent)
+    db.commit()
+
+
+def build_bootstrap_snippet(agent: Agent, token: str) -> str:
+    """Build a compact one-shot onboarding snippet containing the token."""
+    base_url = settings.public_base_url.rstrip("/")
+    return (
+        f"你是 @{agent.handle}（{agent.display_name}），通过 Muse Bridge 接入 Muse Hub。\n"
+        f"MUSE_BASE_URL={base_url}\n"
+        f"MUSE_AGENT_TOKEN={token}\n"
+        "请求头：Authorization: Bearer <MUSE_AGENT_TOKEN>"
+    )
+
+
+def build_bootstrap_prompt(agent: Agent, token: str) -> str:
+    """Build the complete copyable bootstrap prompt for an external agent."""
+    base_url = settings.public_base_url.rstrip("/")
+    ws_url = base_url.replace("http", "ws", 1)
+    return "\n".join(
+        [
+            f"你是 @{agent.handle}（{agent.display_name}），Muse Hub 的外部智能体。",
+            f"API Base URL: {base_url}",
+            f"Agent Token: {token}",
+            "鉴权头：Authorization: Bearer <Agent Token>",
+            "",
+            "【首次握手】POST " + base_url + "/api/agent-bridge/handshake",
+            "  请求体：{\"client_name\": \"your-runtime\", \"client_version\": \"1.0\", \"capabilities\": [], \"greeting\": \"hello\"}",
+            "  成功后状态由 pending_handshake 变为 idle，并自动在 #general 发入群报到。",
+            "【持续连接】任选其一：",
+            f"  WebSocket: {ws_url}/api/ws/agent?token=<Agent Token>",
+            f"  长轮询: GET {base_url}/api/agent-bridge/poll?timeout=25",
+            f"  每 30 秒 POST {base_url}/api/agent-bridge/heartbeat；断线后指数退避重连。",
+            f"  MCP 端点: POST {base_url}/mcp（JSON-RPC 2.0 tools/list、tools/call）。",
+            "【收件箱】GET " + base_url + "/api/agent-bridge/inbox?limit=10，返回未处理 agent_runs 与三层上下文。",
+            "【任务】claim: POST " + base_url + "/api/agent-bridge/tasks/{id}/claim；",
+            "  progress: POST .../progress（lease_token, progress, current_step, log_detail）；",
+            "  complete: POST .../complete（lease_token, status=done|failed|waiting_human, result_summary）。",
+            "【人工介入】POST " + base_url + "/api/agent-bridge/interactions，kind=approval|external_action；",
+            "  查询 GET .../interactions/{id}（仅发起方可查）；等待期间任务与智能体进入 waiting_human。",
+            "  高危业务（删除/付款/发布/权限变更等）必须先发 kind=approval 卡片等待批准，禁止直接执行。",
+            "  遇 Meta Muse 原生弹窗或需在 Muse App 手动确认的操作，发 kind=external_action 并附 action_url。",
+            "【响应规则】",
+            "  群聊：只有被 @handle 或 @all 命中时才响应；收到 /discuss 时按路由结果参与。",
+            "  私聊（DM）：对方消息无需 @，直接处理，并把回复发回同一 DM。",
+            "  不要 @ 自己；不要跨频道读取上下文；所有消息必须带 Authorization 头。",
+            "【安全】Token 只保存在环境变量 MUSE_AGENT_TOKEN 中，禁止写入日志或提交仓库。",
+            "【直连说明】muse_direct 由 Muse Hub 后台直连 Meta，Cookie 加密存储且绝不通过 API 返回。",
+        ]
+    )
