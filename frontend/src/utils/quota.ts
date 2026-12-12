@@ -25,8 +25,8 @@ export function quotaLevel(percent: number | null): QuotaLevel {
 
 export function formatTokenAmount(value: number | null | undefined): string {
   if (typeof value !== 'number') return '—'
-  if (value >= 100_000_000) return `${(value / 100_000_000).toFixed(2)} 亿`
-  if (value >= 10_000) return `${(value / 10_000).toFixed(1)} 万`
+  if (value >= 100_000_000) return `${Number((value / 100_000_000).toFixed(2))} 亿`
+  if (value >= 10_000) return `${Number((value / 10_000).toFixed(1))} 万`
   return value.toLocaleString('zh-CN')
 }
 
