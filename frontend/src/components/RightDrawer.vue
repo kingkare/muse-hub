@@ -5,7 +5,7 @@ import { taskApi } from '@/api/endpoints'
 import ChannelFilesPane from '@/components/ChannelFilesPane.vue'
 import ChannelMemoryPane from '@/components/ChannelMemoryPane.vue'
 import ScheduledJobsSection from '@/components/ScheduledJobsSection.vue'
-import type { AgentOut, ContextBundleOut, MessageOut, MuseNativeTaskOut, TaskOut } from '@/types/muse'
+import type { AgentOut, ChannelOut, ContextBundleOut, MessageOut, MuseNativeTaskOut, TaskOut } from '@/types/muse'
 
 const nowMs = ref(Date.now())
 let clockTimer: number | null = null
@@ -14,7 +14,7 @@ onUnmounted(() => { if (clockTimer !== null) window.clearInterval(clockTimer) })
 
 const props = defineProps<{
   open: boolean; activeTab: 'tasks' | 'ctx' | 'files'; channelId: number | null; tasks: TaskOut[]; museNativeTasks: MuseNativeTaskOut[];
-  museNativeLoading: boolean; agents: AgentOut[]; messages: MessageOut[]; contextBundle: ContextBundleOut | null
+  museNativeLoading: boolean; agents: AgentOut[]; channels: ChannelOut[]; messages: MessageOut[]; contextBundle: ContextBundleOut | null
 }>()
 
 const emit = defineEmits<{
@@ -113,7 +113,7 @@ function badgeClass(status: TaskOut['status']): string {
 
     <!-- 任务看板：站内秒级定时 + Meta 原生定时 + 活跃任务单 -->
     <div v-if="activeTab === 'tasks'" class="flex-1 overflow-y-auto feishu-scroll p-3 space-y-3 text-xs">
-      <ScheduledJobsSection :channel-id="channelId" :agents="agents" @toast="emit('toast', $event)" />
+      <ScheduledJobsSection :channel-id="channelId" :agents="agents" :channels="channels" @toast="emit('toast', $event)" />
       <div class="space-y-2">
         <div class="flex items-center justify-between text-[11px] text-[#646A73] px-0.5">
           <span class="font-semibold text-[#1F2329]">Meta 原生定时 ({{ activeNativeTasks.length }})</span>

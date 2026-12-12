@@ -41,7 +41,8 @@ export interface AgentOut {
   muse_proxy_url: string | null
   muse_session_id: string | null
   session_mode?: 'side_chat' | 'main' | 'custom'
-  proactive_target?: 'dm' | 'general' | 'off'
+  proactive_target?: 'dm' | 'general' | 'selected' | 'off'
+  proactive_channel_id?: number | null
   persona_synced_at?: string | null
   approval_policy: 'manual' | 'yolo'
   handshaked_at: string | null
@@ -319,6 +320,8 @@ export interface ScheduledJobOut {
   id: number
   channel_id: number
   target_agent_id: number | null
+  destination_type?: 'main' | 'dm' | 'group'
+  destination_channel_id?: number | null
   title: string
   prompt: string
   schedule_type: 'once' | 'interval' | 'daily'

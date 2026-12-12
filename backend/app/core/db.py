@@ -78,6 +78,7 @@ def _migrate_v2_columns(connection) -> None:
     _ensure_column(connection, "agents", "persona_synced_at", "DATETIME")
     _ensure_column(connection, "agents", "session_mode", "TEXT NOT NULL DEFAULT 'side_chat'")
     _ensure_column(connection, "agents", "proactive_target", "TEXT NOT NULL DEFAULT 'dm'")
+    _ensure_column(connection, "agents", "proactive_channel_id", "INTEGER")
     _ensure_column(connection, "channel_members", "meta_session_id", "TEXT")
 
 
@@ -120,6 +121,7 @@ def _create_v11_tables(connection) -> None:
         "CREATE TABLE IF NOT EXISTS scheduled_jobs ("
         "id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "
         "channel_id INTEGER NOT NULL, target_agent_id INTEGER, "
+        "destination_type VARCHAR(16) NOT NULL DEFAULT 'main', destination_channel_id INTEGER, "
         "title VARCHAR(120) NOT NULL, prompt TEXT NOT NULL, "
         "schedule_type VARCHAR(16) NOT NULL DEFAULT 'once' "
         "CHECK (schedule_type IN ('once', 'interval', 'daily')), "
@@ -141,9 +143,12 @@ def _create_v11_tables(connection) -> None:
         "prompt TEXT NOT NULL DEFAULT '', created_at DATETIME NOT NULL)"
     ))
     _ensure_column(connection, "scheduled_jobs", "last_error", "TEXT")
+    _ensure_column(connection, "scheduled_jobs", "destination_type", "TEXT NOT NULL DEFAULT 'main'")
+    _ensure_column(connection, "scheduled_jobs", "destination_channel_id", "INTEGER")
     for statement in (
         "CREATE INDEX IF NOT EXISTS ix_scheduled_jobs_channel_id ON scheduled_jobs (channel_id)",
         "CREATE INDEX IF NOT EXISTS ix_scheduled_jobs_target_agent_id ON scheduled_jobs (target_agent_id)",
+        "CREATE INDEX IF NOT EXISTS ix_scheduled_jobs_destination_channel_id ON scheduled_jobs (destination_channel_id)",
         "CREATE INDEX IF NOT EXISTS ix_scheduled_jobs_next_run_at ON scheduled_jobs (next_run_at)",
         "CREATE UNIQUE INDEX IF NOT EXISTS ix_role_presets_key ON role_presets (key)",
     ):

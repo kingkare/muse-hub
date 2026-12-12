@@ -39,6 +39,7 @@ class Agent(IdMixin, CreatedAtMixin, Base):
     muse_session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     session_mode: Mapped[str] = mapped_column(String(16), default="side_chat", nullable=False)
     proactive_target: Mapped[str] = mapped_column(String(16), default="dm", nullable=False)
+    proactive_channel_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     approval_policy: Mapped[str] = mapped_column(String(16), default="manual", nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="idle", nullable=False)
     handshaked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

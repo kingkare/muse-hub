@@ -558,9 +558,19 @@ async def sync_approvals_once() -> int:
 
 
 def _proactive_channel(db, agent: Agent) -> Channel | None:
-    """Route proactive pushes by agent.proactive_target: dm (default), general, or off."""
+    """Route proactive pushes by agent.proactive_target: dm, general, selected, or off."""
     target = getattr(agent, "proactive_target", "dm") or "dm"
     if target == "off":
+        return None
+    if target == "selected":
+        channel_id = getattr(agent, "proactive_channel_id", None)
+        channel = db.get(Channel, channel_id) if channel_id else None
+        member = db.scalar(select(ChannelMember.id).where(
+            ChannelMember.channel_id == channel_id, ChannelMember.agent_id == agent.id
+        )) if channel is not None else None
+        if channel is not None and channel.channel_type == "group" and member is not None:
+            return channel
+        logger.warning("proactive selected channel unavailable for @%s: %s", agent.handle, channel_id)
         return None
     if target == "dm":
         dm = db.scalar(select(Channel).where(Channel.slug == f"dm-{agent.id}"))

@@ -6,9 +6,9 @@ import { ApiError } from '@/api/client'
 import { ROLE_PRESETS, type RolePreset } from '@/constants/rolePresets'
 import HandshakePromptCard from '@/components/HandshakePromptCard.vue'
 import MuseDirectSessionSettings from '@/components/MuseDirectSessionSettings.vue'
-import type { AgentCreated, AgentOut, AgentTransport } from '@/types/muse'
+import type { AgentCreated, AgentOut, AgentTransport, ChannelOut } from '@/types/muse'
 
-const props = defineProps<{ open: boolean; editingAgent: AgentOut | null; latestHandshakedAgentId: number | null; activeChannelId?: number | null }>()
+const props = defineProps<{ open: boolean; editingAgent: AgentOut | null; latestHandshakedAgentId: number | null; activeChannelId?: number | null; channels: ChannelOut[] }>()
 
 const emit = defineEmits<{ (e: 'close'): void; (e: 'saved', msg: string): void; (e: 'openCloudLogin', agent: AgentOut): void }>()
 
@@ -22,7 +22,8 @@ const museCookie = ref('')
 const museProxyUrl = ref('')
 const museSessionId = ref('')
 const sessionMode = ref<'side_chat' | 'main' | 'custom'>('side_chat')
-const proactiveTarget = ref<'dm' | 'general' | 'off'>('dm')
+const proactiveTarget = ref<'dm' | 'general' | 'selected' | 'off'>('dm')
+const proactiveChannelId = ref<number | null>(null)
 const approvalPolicy = ref<'manual' | 'yolo'>('manual')
 const showDevModes = ref(false)
 const selectedPresetKey = ref('')
@@ -93,7 +94,7 @@ watch(() => [props.open, props.editingAgent], () => {
   handle.value = a?.handle ?? ''; displayName.value = a?.display_name ?? ''; role.value = a?.role || 'worker'
   systemPrompt.value = a?.system_prompt || ''; transport.value = a?.transport ?? 'muse_direct'; modelId.value = 'gpt-4o-mini'
   museCookie.value = ''; museProxyUrl.value = a?.muse_proxy_url || ''; museSessionId.value = a?.muse_session_id || ''
-  sessionMode.value = a?.session_mode || 'side_chat'; proactiveTarget.value = a?.proactive_target || 'dm'
+  sessionMode.value = a?.session_mode || 'side_chat'; proactiveTarget.value = a?.proactive_target || 'dm'; proactiveChannelId.value = a?.proactive_channel_id ?? null
   approvalPolicy.value = a?.approval_policy ?? 'manual'
 })
 
@@ -109,6 +110,7 @@ async function submit() {
         ...(props.editingAgent.transport === 'muse_direct' ? {
           session_mode: sessionMode.value,
           proactive_target: proactiveTarget.value,
+          proactive_channel_id: proactiveTarget.value === 'selected' ? proactiveChannelId.value : null,
           muse_session_id: museSessionId.value.trim() || null,
         } : {}),
       })
@@ -118,6 +120,7 @@ async function submit() {
           muse_session_id: museSessionId.value.trim() || null,
           session_mode: sessionMode.value,
           proactive_target: proactiveTarget.value,
+          proactive_channel_id: proactiveTarget.value === 'selected' ? proactiveChannelId.value : null,
           approval_policy: approvalPolicy.value,
         }
         if (museCookie.value.trim()) body.muse_cookie = museCookie.value.trim()
@@ -152,6 +155,7 @@ async function submit() {
       payload.muse_session_id = museSessionId.value.trim() || null
       payload.session_mode = sessionMode.value
       payload.proactive_target = proactiveTarget.value
+      payload.proactive_channel_id = proactiveTarget.value === 'selected' ? proactiveChannelId.value : null
       payload.approval_policy = approvalPolicy.value
     }
 
@@ -250,7 +254,7 @@ async function submit() {
               </select>
             </div>
           </div>
-          <MuseDirectSessionSettings :agent-id="editingAgent?.id ?? null" v-model:session-mode="sessionMode" v-model:proactive-target="proactiveTarget" v-model:muse-session-id="museSessionId" />
+          <MuseDirectSessionSettings :agent-id="editingAgent?.id ?? null" :channels="channels" v-model:session-mode="sessionMode" v-model:proactive-target="proactiveTarget" v-model:proactive-channel-id="proactiveChannelId" v-model:muse-session-id="museSessionId" />
         </template>
 
         <div v-else-if="transport === 'hosted'" class="space-y-1">

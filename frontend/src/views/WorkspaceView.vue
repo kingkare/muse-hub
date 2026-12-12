@@ -191,6 +191,7 @@ function onLogout() {
           :muse-native-tasks="store.museNativeTasks"
           :muse-native-loading="store.museNativeLoading"
           :agents="store.agents"
+          :channels="store.channels"
           :messages="store.messages"
           :context-bundle="store.contextBundle"
           @close="drawerOpen = false"
@@ -250,7 +251,7 @@ function onLogout() {
       @logout="onLogout"
     />
 
-    <AddAgentModal :open="addAgentOpen" :editing-agent="editingAgent" :latest-handshaked-agent-id="store.latestHandshakedAgentId" :active-channel-id="store.activeChannelId" @close="addAgentOpen = false" @saved="store.pushToast($event, 'success'); store.refreshAll()" @open-cloud-login="openCloudBrowser($event, 'login')" />
+    <AddAgentModal :open="addAgentOpen" :editing-agent="editingAgent" :latest-handshaked-agent-id="store.latestHandshakedAgentId" :active-channel-id="store.activeChannelId" :channels="store.channels" @close="addAgentOpen = false" @saved="store.pushToast($event, 'success'); store.refreshAll()" @open-cloud-login="openCloudBrowser($event, 'login')" />
     <SecretDispatchModal :open="secretModalOpen" :channel="store.activeChannel" :agents="store.agents" @close="secretModalOpen = false" @sent="actions.onSecretSent" />
     <CloudLoginModal :agent="cloudLoginAgent" :mode="cloudLoginMode" @close="cloudLoginAgent = null" @captured="store.pushToast($event, 'success'); store.refreshAll()" />
     <VmScreenModal :agent="vmScreenAgent" :direct-agents="directAgents" :owner-name="auth.user?.username || 'Owner'" @close="vmScreenAgent = null" @switch-agent="vmScreenAgent = $event" @toast="store.pushToast($event.text, $event.tone)" />

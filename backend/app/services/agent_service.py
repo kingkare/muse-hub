@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.exceptions import ConflictError, NotFoundError, UnauthorizedError
+from app.core.exceptions import AppError, ConflictError, NotFoundError, UnauthorizedError
 from app.core.security import encrypt_secret, generate_agent_token, hash_agent_token
 from app.models import Agent, Channel, ChannelMember
 from app.schemas.agent import AgentCreate, AgentMuseCredentials, AgentUpdate
@@ -28,6 +28,21 @@ def get_agent(db: Session, agent_id: int) -> Agent:
     if agent is None:
         raise NotFoundError(f"智能体 {agent_id} 不存在")
     return agent
+
+
+def _validate_proactive_channel(db: Session, agent: Agent, target: str | None, channel_id: int | None) -> None:
+    """Require the selected reminder channel to be a group the agent belongs to."""
+    if target != "selected":
+        return
+    if channel_id is None:
+        raise AppError("所选群聊提醒需要指定频道")
+    channel = db.get(Channel, channel_id)
+    if channel is None or channel.channel_type != "group":
+        raise AppError("所选提醒频道必须是群聊")
+    if agent.id is None or db.scalar(select(ChannelMember.id).where(
+        ChannelMember.channel_id == channel_id, ChannelMember.agent_id == agent.id
+    )) is None:
+        raise AppError("智能体尚未加入所选群聊")
 
 
 def create_agent(db: Session, payload: AgentCreate) -> tuple[Agent, str]:
@@ -53,6 +68,8 @@ def create_agent(db: Session, payload: AgentCreate) -> tuple[Agent, str]:
             general = db.scalar(select(Channel).where(Channel.slug == "general"))
             if general is not None:
                 db.add(ChannelMember(channel_id=general.id, agent_id=agent.id, auto_reply=True))
+        db.flush()
+        _validate_proactive_channel(db, agent, agent.proactive_target, agent.proactive_channel_id)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -97,6 +114,7 @@ def update_agent(db: Session, agent_id: int, payload: AgentUpdate) -> Agent:
         setattr(agent, field, value)
     if capabilities is not None:
         agent.capabilities_json = json.dumps(capabilities, ensure_ascii=False)
+    _validate_proactive_channel(db, agent, agent.proactive_target, agent.proactive_channel_id)
     db.commit()
     db.refresh(agent)
     return agent
@@ -128,9 +146,13 @@ def update_muse_credentials(
     cookie = data.pop("muse_cookie", None)
     if cookie is not None:
         agent.muse_cookie_enc = encrypt_secret(cookie) if cookie else None
-    for field in ("muse_proxy_url", "muse_session_id", "session_mode", "proactive_target", "approval_policy"):
-        if field in data and data[field] is not None or field in ("muse_proxy_url", "muse_session_id") and field in data:
+    for field in ("muse_proxy_url", "muse_session_id", "proactive_channel_id"):
+        if field in data:
             setattr(agent, field, data[field])
+    for field in ("session_mode", "proactive_target", "approval_policy"):
+        if field in data and data[field] is not None:
+            setattr(agent, field, data[field])
+    _validate_proactive_channel(db, agent, agent.proactive_target, agent.proactive_channel_id)
     try:
         muse_direct_client.validate_credentials(agent)
     except muse_direct_client.MuseAuthError as exc:

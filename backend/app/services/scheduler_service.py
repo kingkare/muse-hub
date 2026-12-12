@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.core.exceptions import AppError, NotFoundError
-from app.models import Agent, AgentRun, Message, ScheduledJob
+from app.models import Agent, AgentRun, ChannelMember, Message, ScheduledJob
 from app.models.base import utcnow
 from app.realtime.hub import manager
 from app.services import channel_service, context_service, notification_service, router_service, task_service
@@ -79,6 +79,8 @@ def job_to_dict(job: ScheduledJob) -> dict:
     """Serialize a scheduled job for API responses."""
     return {
         "id": job.id, "channel_id": job.channel_id, "target_agent_id": job.target_agent_id,
+        "destination_type": job.destination_type or "main",
+        "destination_channel_id": job.destination_channel_id,
         "title": job.title, "prompt": job.prompt, "schedule_type": job.schedule_type,
         "run_at": job.run_at, "interval_seconds": job.interval_seconds,
         "daily_time": job.daily_time, "timezone": job.timezone, "enabled": job.enabled,
@@ -95,6 +97,36 @@ def _load_job(db: Session, job_id: int) -> ScheduledJob:
     return job
 
 
+def _validate_destination(db: Session, job: ScheduledJob) -> None:
+    """Reject incomplete or unreachable destinations before saving."""
+    destination = job.destination_type or "main"
+    if destination == "dm":
+        if job.target_agent_id is None:
+            raise AppError("私聊目的地需要先选择目标智能体")
+        return
+    if destination != "group":
+        return
+    if job.destination_channel_id is None:
+        raise AppError("所选群聊目的地需要指定频道")
+    channel = channel_service.get_channel(db, job.destination_channel_id)
+    if channel.channel_type != "group":
+        raise AppError("所选目的地必须是群聊")
+    if job.target_agent_id is not None and db.scalar(select(ChannelMember.id).where(
+        ChannelMember.channel_id == channel.id, ChannelMember.agent_id == job.target_agent_id
+    )) is None:
+        raise AppError("目标智能体不在所选群聊")
+
+
+def _destination_channel(db: Session, job: ScheduledJob):
+    """Resolve the channel that should receive this job's message."""
+    destination = job.destination_type or "main"
+    if destination == "dm":
+        return channel_service.get_or_create_dm(db, job.target_agent_id)
+    if destination == "group":
+        return channel_service.get_channel(db, job.destination_channel_id)
+    return channel_service.get_channel(db, job.channel_id)
+
+
 def create_job(db: Session, payload) -> dict:
     """Create a scheduled job and compute its first due time."""
     channel_service.get_channel(db, payload.channel_id)
@@ -106,12 +138,14 @@ def create_job(db: Session, payload) -> dict:
         run_at = now + timedelta(seconds=payload.delay_seconds)
     job = ScheduledJob(
         channel_id=payload.channel_id, target_agent_id=payload.target_agent_id,
+        destination_type=payload.destination_type, destination_channel_id=payload.destination_channel_id,
         title=payload.title, prompt=payload.prompt, schedule_type=payload.schedule_type,
         run_at=run_at, interval_seconds=payload.interval_seconds,
         daily_time=payload.daily_time, timezone=payload.timezone,
         enabled=payload.enabled,
     )
     _validate_schedule(job)
+    _validate_destination(db, job)
     job.next_run_at = _initial_next_run(job, now) if job.enabled else None
     db.add(job)
     db.commit()
@@ -123,6 +157,8 @@ def update_job(db: Session, job_id: int, payload) -> dict:
     """Patch a scheduled job and recompute due time when its schedule changes."""
     job = _load_job(db, job_id)
     patch = payload.model_dump(exclude_unset=True)
+    if "destination_type" in patch and patch["destination_type"] is None:
+        patch["destination_type"] = "main"
     if "delay_seconds" in patch:
         patch["run_at"] = utcnow() + timedelta(seconds=patch.pop("delay_seconds") or 0)
     elif "run_at" in patch:
@@ -133,6 +169,7 @@ def update_job(db: Session, job_id: int, payload) -> dict:
         if hasattr(job, key):
             setattr(job, key, value)
     _validate_schedule(job)
+    _validate_destination(db, job)
     if patch.keys() & SCHEDULE_FIELDS or (job.enabled and job.next_run_at is None):
         job.next_run_at = _initial_next_run(job, utcnow()) if job.enabled else None
     db.commit()
@@ -158,10 +195,10 @@ def delete_job(db: Session, job_id: int) -> None:
     db.commit()
 
 
-def _reminder_message(db: Session, job: ScheduledJob) -> tuple[Message, None]:
-    """Persist a pure reminder as a system message in the channel."""
+def _reminder_message(db: Session, job: ScheduledJob, channel) -> tuple[Message, None]:
+    """Persist a pure reminder as a system message in the destination channel."""
     message = Message(
-        channel_id=job.channel_id, sender_type="system", sender_name="system",
+        channel_id=channel.id, sender_type="system", sender_name="system",
         msg_type="system", content=f"⏰ {job.title}\n{job.prompt}",
         meta_json=json.dumps({"scheduled_job_id": job.id, "proactive_push": True}, ensure_ascii=False),
         hop_count=0,
@@ -171,14 +208,13 @@ def _reminder_message(db: Session, job: ScheduledJob) -> tuple[Message, None]:
     return message, None
 
 
-def _agent_message(db: Session, job: ScheduledJob) -> tuple[Message, dict]:
+def _agent_message(db: Session, job: ScheduledJob, channel) -> tuple[Message, dict]:
     """Persist an @handle prompt and route it to the target agent."""
     agent = db.get(Agent, job.target_agent_id)
     if agent is None:
         raise NotFoundError("目标智能体不存在")
-    channel = channel_service.get_channel(db, job.channel_id)
     message = Message(
-        channel_id=job.channel_id, sender_type="human", sender_id=None, sender_name="scheduler",
+        channel_id=channel.id, sender_type="human", sender_id=None, sender_name="scheduler",
         msg_type="chat", content=f"@{agent.handle} {job.prompt}",
         mentions_json=json.dumps([agent.handle], ensure_ascii=False),
         meta_json=json.dumps({"scheduled_job_id": job.id, "proactive_push": True}, ensure_ascii=False),
@@ -208,7 +244,8 @@ def _reschedule_after_run(job: ScheduledJob, now: datetime, status: str) -> None
 
 def _execute_job(db: Session, job: ScheduledJob, now: datetime) -> tuple[Message, dict | None]:
     """Dispatch one job, reschedule it and commit both changes."""
-    message, result = _agent_message(db, job) if job.target_agent_id else _reminder_message(db, job)
+    channel = _destination_channel(db, job)
+    message, result = _agent_message(db, job, channel) if job.target_agent_id else _reminder_message(db, job, channel)
     _reschedule_after_run(job, now, "ok")
     db.commit()
     db.refresh(message)

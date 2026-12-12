@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ScheduleType = Literal["once", "interval", "daily"]
+DestinationType = Literal["main", "dm", "group"]
 
 
 class ScheduledJobCreate(BaseModel):
@@ -15,6 +16,8 @@ class ScheduledJobCreate(BaseModel):
 
     channel_id: int = Field(gt=0)
     target_agent_id: int | None = Field(default=None, gt=0)
+    destination_type: DestinationType = "main"
+    destination_channel_id: int | None = Field(default=None, gt=0)
     title: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=5000)
     schedule_type: ScheduleType = "once"
@@ -32,6 +35,8 @@ class ScheduledJobUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     target_agent_id: int | None = Field(default=None, gt=0)
+    destination_type: DestinationType | None = None
+    destination_channel_id: int | None = Field(default=None, gt=0)
     title: str | None = Field(default=None, min_length=1, max_length=120)
     prompt: str | None = Field(default=None, min_length=1, max_length=5000)
     schedule_type: ScheduleType | None = None
@@ -51,6 +56,8 @@ class ScheduledJobOut(BaseModel):
     id: int
     channel_id: int
     target_agent_id: int | None = None
+    destination_type: str = "main"
+    destination_channel_id: int | None = None
     title: str
     prompt: str
     schedule_type: str

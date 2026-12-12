@@ -11,6 +11,8 @@ scheduled_jobs_table = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("channel_id", Integer, nullable=False, index=True),
     Column("target_agent_id", Integer, nullable=True, index=True),
+    Column("destination_type", String(16), nullable=False, default="main"),
+    Column("destination_channel_id", Integer, nullable=True, index=True),
     Column("title", String(120), nullable=False),
     Column("prompt", Text, nullable=False),
     Column("schedule_type", String(16), nullable=False, default="once"),

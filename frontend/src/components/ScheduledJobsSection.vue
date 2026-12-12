@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { AlarmClock, Plus, Play, Pause, Trash2, Zap } from 'lucide-vue-next'
 import { scheduledJobApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
-import type { AgentOut, ScheduledJobOut } from '@/types/muse'
+import type { AgentOut, ChannelOut, ScheduledJobOut } from '@/types/muse'
 
-const props = defineProps<{ channelId: number | null; agents: AgentOut[] }>()
+const props = defineProps<{ channelId: number | null; agents: AgentOut[]; channels: ChannelOut[] }>()
 const emit = defineEmits<{ (e: 'toast', payload: { text: string; tone: 'info' | 'success' | 'error' }): void }>()
 
 const jobs = ref<ScheduledJobOut[]>([])
@@ -18,6 +18,12 @@ const scheduleType = ref<'once' | 'interval' | 'daily'>('once')
 const delaySeconds = ref(60)
 const intervalSeconds = ref(300)
 const dailyTime = ref('09:00')
+const destinationType = ref<'main' | 'dm' | 'group'>('main')
+const destinationChannelId = ref<number | ''>('')
+const groupChannels = computed(() => {
+  const agentId = Number(targetAgentId.value) || 0
+  return props.channels.filter((c) => c.channel_type === 'group' && (!agentId || c.members.some((m) => m.agent_id === agentId)))
+})
 
 async function loadJobs() {
   if (!props.channelId) { jobs.value = []; return }
@@ -34,20 +40,29 @@ async function loadJobs() {
 
 async function createJob() {
   if (!props.channelId || !title.value.trim() || !prompt.value.trim()) return
+  if (destinationType.value === 'dm' && !targetAgentId.value) {
+    emit('toast', { text: '私聊目的地需要先选择目标 Agent', tone: 'error' }); return
+  }
+  if (destinationType.value === 'group' && !destinationChannelId.value) {
+    emit('toast', { text: '请选择要发送的群聊', tone: 'error' }); return
+  }
   const body: Record<string, unknown> = {
     channel_id: props.channelId,
     target_agent_id: targetAgentId.value || null,
+    destination_type: destinationType.value,
     title: title.value.trim(),
     prompt: prompt.value.trim(),
     schedule_type: scheduleType.value,
     timezone: 'Asia/Shanghai',
   }
+  if (destinationType.value === 'group') body.destination_channel_id = Number(destinationChannelId.value)
   if (scheduleType.value === 'once') body.delay_seconds = Math.max(0, Number(delaySeconds.value) || 0)
   else if (scheduleType.value === 'interval') body.interval_seconds = Math.max(10, Number(intervalSeconds.value) || 60)
   else body.daily_time = dailyTime.value.trim()
   try {
     await scheduledJobApi.create(body)
     title.value = ''; prompt.value = ''; formOpen.value = false
+    destinationType.value = 'main'; destinationChannelId.value = ''
     emit('toast', { text: '已创建站内秒级定时任务', tone: 'success' })
     await loadJobs()
   } catch (err) {
@@ -81,6 +96,16 @@ async function removeJob(job: ScheduledJobOut) {
   } catch (err) {
     emit('toast', { text: err instanceof ApiError ? err.message : '删除失败', tone: 'error' })
   }
+}
+
+function channelName(id: number | null | undefined): string {
+  return props.channels.find((c) => c.id === id)?.name || '当前频道'
+}
+
+function destinationLabel(job: ScheduledJobOut): string {
+  if (job.destination_type === 'dm') return '私聊 · 目标 Agent'
+  if (job.destination_type === 'group') return `群聊 · ${channelName(job.destination_channel_id)}`
+  return `主会话 · ${channelName(job.channel_id)}`
 }
 
 function scheduleLabel(job: ScheduledJobOut): string {
@@ -117,6 +142,18 @@ watch(() => props.channelId, loadJobs, { immediate: true })
           <option value="daily">每天固定点</option>
         </select>
       </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <select v-model="destinationType" class="px-2 py-1 rounded border border-[#DEE0E3] bg-white">
+          <option value="main">主会话（当前频道）</option>
+          <option value="dm">私聊（目标 Agent 1v1）</option>
+          <option value="group">所选群聊</option>
+        </select>
+        <select v-if="destinationType === 'group'" v-model="destinationChannelId" class="px-2 py-1 rounded border border-[#DEE0E3] bg-white">
+          <option value="">选择群聊</option>
+          <option v-for="c in groupChannels" :key="c.id" :value="c.id">{{ c.name }}</option>
+        </select>
+        <span v-else class="px-2 py-1 text-[#8F959E]">{{ destinationType === 'dm' ? '发到目标 Agent 的私聊' : '发到当前打开的主会话' }}</span>
+      </div>
       <div v-if="scheduleType === 'once'" class="flex items-center gap-1.5">
         <input v-model.number="delaySeconds" type="number" min="0" class="w-20 px-2 py-1 rounded border border-[#DEE0E3] bg-white" />
         <span class="text-[#646A73]">秒后</span>
@@ -140,7 +177,7 @@ watch(() => props.channelId, loadJobs, { immediate: true })
         <span class="px-1.5 py-0.5 rounded text-[10px] shrink-0" :class="j.enabled ? 'bg-[#E8F8E5] text-[#237804]' : 'bg-[#F2F3F5] text-[#8F959E]'">{{ j.enabled ? '运行中' : (j.last_status === 'ok' ? '已完成' : '已暂停') }}</span>
       </div>
       <div class="flex items-center justify-between text-[10px] text-[#8F959E]">
-        <span>{{ scheduleLabel(j) }}</span>
+        <span>{{ scheduleLabel(j) }} · {{ destinationLabel(j) }}</span>
         <div class="flex items-center gap-1">
           <button title="立即执行" class="p-0.5 text-[#3370FF] hover:bg-[#EBF2FF] rounded" @click="runNow(j)"><Zap class="w-3 h-3" /></button>
           <button :title="j.enabled ? '暂停' : '启用'" class="p-0.5 hover:text-[#1F2329]" @click="toggleEnabled(j)">

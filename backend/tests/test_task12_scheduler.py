@@ -27,6 +27,7 @@ def test_scheduled_job_crud_and_run_now(client, admin_headers):
     assert created.status_code == 201, created.text
     job = created.json()["data"]
     assert job["schedule_type"] == "once"
+    assert job["destination_type"] == "main"
     assert job["next_run_at"] is not None
     listed = client.get("/api/scheduled-jobs", params={"channel_id": channel["id"]},
                         headers=admin_headers)

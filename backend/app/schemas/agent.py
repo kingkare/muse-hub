@@ -13,7 +13,7 @@ AgentStatus = Literal[
 Transport = Literal["hosted", "muse_direct", "external_mcp", "external_poll", "external_ws"]
 ApprovalPolicy = Literal["manual", "yolo"]
 SessionMode = Literal["side_chat", "main", "custom"]
-ProactiveTarget = Literal["dm", "general", "off"]
+ProactiveTarget = Literal["dm", "general", "selected", "off"]
 
 
 class AgentCreate(BaseModel):
@@ -29,6 +29,7 @@ class AgentCreate(BaseModel):
     muse_session_id: str | None = Field(default=None, max_length=128)
     session_mode: SessionMode = "side_chat"
     proactive_target: ProactiveTarget = "dm"
+    proactive_channel_id: int | None = Field(default=None, gt=0)
     approval_policy: ApprovalPolicy = "manual"
 
 
@@ -40,6 +41,7 @@ class AgentUpdate(BaseModel):
     capabilities: list[Capability] | None = Field(default=None, max_length=50)
     session_mode: SessionMode | None = None
     proactive_target: ProactiveTarget | None = None
+    proactive_channel_id: int | None = Field(default=None, gt=0)
     muse_session_id: str | None = Field(default=None, max_length=128)
 
 
@@ -60,6 +62,7 @@ class AgentOut(BaseModel):
     muse_session_id: str | None = None
     session_mode: str = "side_chat"
     proactive_target: str = "dm"
+    proactive_channel_id: int | None = None
     approval_policy: str = "manual"
     handshaked_at: datetime | None
     current_task_id: int | None
@@ -91,6 +94,7 @@ class AgentMuseCredentials(BaseModel):
     muse_session_id: str | None = Field(default=None, max_length=128)
     session_mode: SessionMode | None = None
     proactive_target: ProactiveTarget | None = None
+    proactive_channel_id: int | None = Field(default=None, gt=0)
     approval_policy: ApprovalPolicy | None = None
 
 class AgentHealthCheckRequest(BaseModel):

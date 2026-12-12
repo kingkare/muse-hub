@@ -1,26 +1,32 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import { agentApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
-import type { MetaSessionItem } from '@/types/muse'
+import type { ChannelOut, MetaSessionItem } from '@/types/muse'
 
 const props = defineProps<{
   agentId: number | null
   sessionMode: 'side_chat' | 'main' | 'custom'
-  proactiveTarget: 'dm' | 'general' | 'off'
+  proactiveTarget: 'dm' | 'general' | 'selected' | 'off'
+  proactiveChannelId: number | null
   museSessionId: string
+  channels: ChannelOut[]
 }>()
 
 const emit = defineEmits<{
   (e: 'update:sessionMode', val: 'side_chat' | 'main' | 'custom'): void
-  (e: 'update:proactiveTarget', val: 'dm' | 'general' | 'off'): void
+  (e: 'update:proactiveTarget', val: 'dm' | 'general' | 'selected' | 'off'): void
+  (e: 'update:proactiveChannelId', val: number | null): void
   (e: 'update:museSessionId', val: string): void
 }>()
 
 const sessions = ref<MetaSessionItem[]>([])
 const loading = ref(false)
 const err = ref('')
+const groupChannels = computed(() => props.agentId
+  ? props.channels.filter((c) => c.channel_type === 'group' && c.members.some((m) => m.agent_id === props.agentId))
+  : [])
 
 async function pullOfficialSessions() {
   if (!props.agentId || loading.value) return
@@ -60,13 +66,27 @@ async function pullOfficialSessions() {
         <select
           :value="proactiveTarget"
           class="w-full px-2.5 py-1.5 rounded-md border border-[#DEE0E3] bg-white"
-          @change="emit('update:proactiveTarget', ($event.target as HTMLSelectElement).value as 'dm' | 'general' | 'off')"
+          @change="emit('update:proactiveTarget', ($event.target as HTMLSelectElement).value as 'dm' | 'general' | 'selected' | 'off')"
         >
-          <option value="dm">1v1 单聊（推荐·不吵群）</option>
+          <option value="dm">主会话 / 1v1 私聊（推荐）</option>
           <option value="general">推送到 #general 群</option>
+          <option value="selected">所选群聊（指定一个群）</option>
           <option value="off">关闭主会话推送同步</option>
         </select>
       </div>
+    </div>
+
+    <div v-if="proactiveTarget === 'selected'" class="space-y-1 pt-1 border-t border-[#EBEDF0]">
+      <label class="text-[#646A73] font-medium">提醒发送到哪个群聊</label>
+      <select
+        :value="proactiveChannelId ?? ''"
+        class="w-full px-2.5 py-1.5 rounded-md border border-[#DEE0E3] bg-white text-[11px]"
+        @change="emit('update:proactiveChannelId', Number(($event.target as HTMLSelectElement).value) || null)"
+      >
+        <option value="">选择已加入的群聊</option>
+        <option v-for="c in groupChannels" :key="c.id" :value="c.id">{{ c.name }}</option>
+      </select>
+      <p v-if="!groupChannels.length" class="text-[11px] text-[#D46B08]">该 Agent 还未加入任何群聊，请先在群成员中添加。</p>
     </div>
 
     <div v-if="sessionMode === 'custom'" class="space-y-1.5 pt-1 border-t border-[#EBEDF0]">
