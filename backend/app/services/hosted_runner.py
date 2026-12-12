@@ -10,6 +10,7 @@ from sqlalchemy import or_, select, update
 
 from app.core.config import settings
 from app.core.db import SessionLocal
+from app.core.exceptions import ConflictError, ForbiddenError
 from app.models import Agent, AgentRun, AgentRunStep, ChannelMember, Message, Task
 from app.models.base import utcnow
 from app.realtime.hub import manager
@@ -94,7 +95,7 @@ async def _call_wb2api(agent: Agent, task: Task, context: dict) -> str:
         return _reply_text(response.json())
 
 
-def _prepare_run(db, run: AgentRun, agent: Agent) -> tuple[Task, str, dict]:
+def _prepare_run(db, run: AgentRun, agent: Agent) -> tuple[Task, str, dict] | None:
     """Claim a task (when present), mark the run running and snapshot context."""
     trigger = db.get(Message, run.trigger_message_id)
     if run.task_id is None:
@@ -105,7 +106,12 @@ def _prepare_run(db, run: AgentRun, agent: Agent) -> tuple[Task, str, dict]:
         )
         lease_token = ""
     else:
-        task, lease_token = task_service.claim_task(db, run.task_id, agent.id)
+        try:
+            task, lease_token = task_service.claim_task(db, run.task_id, agent.id)
+        except (ConflictError, ForbiddenError):
+            db.rollback()
+            task_service.cancel_run_after_claim_loss(db, run.id, agent.id)
+            return None
     _ensure_member(db, run.channel_id, agent.id)
     db.execute(update(AgentRun).where(AgentRun.id == run.id, AgentRun.status == "queued").values(
         status="running", started_at=utcnow()))
@@ -169,7 +175,10 @@ async def process_run(run_id: int, agent_id: int) -> None:
         if run is None or agent is None or run.status != "queued":
             return
         try:
-            task, lease_token, context = _prepare_run(db, run, agent)
+            prepared = _prepare_run(db, run, agent)
+            if prepared is None:
+                return
+            task, lease_token, context = prepared
             reply = await _call_wb2api(agent, task, context)
             await _finish_success(db, run, agent, task, lease_token, reply)
         except Exception as error:

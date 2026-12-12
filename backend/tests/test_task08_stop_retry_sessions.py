@@ -134,6 +134,51 @@ def test_recover_orphaned_runs_marks_failed_and_idles_agents(client, admin_heade
         assert db.get(Agent, agent["id"]).status == "idle"
 
 
+def test_muse_prepare_run_cancels_run_after_task_assignment_conflict(client, admin_headers, agent_factory):
+    owner = _direct(agent_factory, f"owner-{uuid.uuid4().hex[:6]}")
+    loser = _direct(agent_factory, f"loser-{uuid.uuid4().hex[:6]}")
+    channel = _channel(client, admin_headers)
+    _member(client, admin_headers, channel["id"], owner["id"])
+    _member(client, admin_headers, channel["id"], loser["id"])
+    response = client.post(
+        "/api/tasks",
+        json={
+            "channel_id": channel["id"],
+            "title": "冲突测试任务",
+            "instruction": "只允许被指派的代理执行",
+            "assignee_agent_id": owner["id"],
+            "required_tags": [],
+            "priority": "normal",
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 201, response.text
+    task = _data(response)
+    with SessionLocal() as db:
+        card = db.scalar(
+            select(Message).where(Message.task_id == task["id"], Message.msg_type == "task_card")
+        )
+        run = AgentRun(
+            channel_id=channel["id"],
+            trigger_message_id=card.id,
+            task_id=task["id"],
+            agent_id=loser["id"],
+            trigger_type="task",
+            status="queued",
+            hop_count=0,
+        )
+        db.add(run)
+        db.commit()
+        assert muse_direct_runner._prepare_run(db, run, db.get(Agent, loser["id"])) is None
+        stored = db.get(AgentRun, run.id)
+        assert stored.status == "cancelled" and stored.error_detail == "task_claimed_by_other"
+
+    cancelled = client.patch(
+        f"/api/tasks/{task['id']}", json={"status": "cancelled"}, headers=admin_headers
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+
 def test_after_id_filter_and_message_delete(client, admin_headers):
     channel = _channel(client, admin_headers)
     first = client.post(

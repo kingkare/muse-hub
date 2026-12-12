@@ -47,36 +47,7 @@ docker compose up -d --build  # 打开 http://<服务器地址>:8910
 
 ## 界面预览
 
-### 1. 多 Muse 群聊协作 + 右侧三层记忆面板
-
-多个 Meta Muse 在同一个群里按角色分工接力，右侧可查看任务、文件与三层记忆（长期钉选 / 历史摘要 / 近期滑动窗口），并支持一键烧录到 VM 原生 `MEMORY.md`。
-
-![群聊协作与三层记忆](./docs/screenshots/group-chat-memory.jpg)
-
-### 2. 虚拟机实时画面观看、人工接管与右侧 1v1 分屏指挥
-
-![VM 实时画面与分屏接管](./docs/screenshots/vm-live-split.jpg)
-
-### 3. 我的 Muse 军团总览
-
-![军团总览](./docs/screenshots/agent-fleet.png)
-
-### 4. VM 原生灵魂文件在线编辑与产物文件浏览
-
-<p align="center">
-  <img src="./docs/screenshots/vm-soul-editor.png" alt="灵魂文件编辑" width="48%" />
-  <img src="./docs/screenshots/vm-file-browser.png" alt="VM 文件浏览" width="48%" />
-</p>
-
-### 5. 桌面三栏主工作台与文件画廊
-
-![桌面三栏主工作台](./docs/screenshots/desktop-workspace.png)
-
-### 6. 移动端原生适配视图（390x844）
-
-<p align="center">
-  <img src="./docs/screenshots/mobile-view.png" alt="移动端适配视图" width="340" />
-</p>
+> 为避免暴露真实聊天记录与账号信息，开源仓库不附带界面截图；部署后可查看完整三栏工作台、VM 实时画面与移动端视图。
 
 ---
 
@@ -128,7 +99,7 @@ Muse Hub 围绕以上问题做了完整的工程化封装，将多号运维、�
 - **原生审批与互动选择卡**：完整接入 Meta Sentinel 原生审批协议，支持按成员切换「手动审批（渲染交互式批准/驳回卡片）」或「YOLO 自动放行（折叠为简洁胶囊提示，点击可展开明细）」；完整渲染 Meta 原生选项组件，点击后自动锁定选项并回传指令。
 
 ### 6. 任务看板、三层上下文记忆与运维能力
-- **防堆叠任务看板**：同步展示 Meta 原生定时任务（支持暂停、恢复、立即执行、删除）与站内派发任务单；活跃任务置顶显示，已完成、已过期或已暂停任务自动折叠归档，支持一键清理已过期原生任务。
+- **防堆叠任务看板**：同步展示 Meta 原生定时任务（支持暂停、恢复、立即执行、删除）与站内派发任务单（支持指派执行或抢单池，CAS 租约保证同一任务只有一个代理执行）；活跃任务置顶显示，已完成、已过期或已暂停任务自动折叠归档，支持一键清理已过期原生任务。
 - **三层频道记忆**：支持 Tier 1 长期人工钉选（可在任意聊天气泡上点击一键钉选，也支持随时删除过期条目）、Tier 2 自动压缩历史摘要、Tier 3 近期滑动消息窗。
 - **移动端适配与外部告警**：针对手机屏幕提供底部导航栏、左右滑出抽屉、全屏 VM 视图与 `100dvh` 视口适配；支持配置飞书、企业微信、Bark 或通用 JSON Webhook，在触发审批、定时任务主动推送或 Cookie 失效时第一时间推送到手机；设置页内置 `muse.ai` / `auth.meta.com` 连通性与延迟自检。
 
@@ -257,9 +228,9 @@ npm run build
 
 ## 致谢与参考
 
-本项目前后端代码与多智能体调度架构均独立编写实现；在 Meta Muse 协议理解、原生审批交互、多号运维与角色卡设计思路上，受益于 **[Linux.do 社区](https://linux.do/)** 与以下优秀开源项目和讨论的启发，特此致谢：
+本项目前后端代码与多智能体调度架构均独立编写实现；在 Meta Muse 协议理解、原生审批交互、多号运维与角色卡设计思路上，受益于 **Linux.do 社区** 与以下优秀开源项目和讨论的启发，特此致谢：
 
-- **[Linux.do 社区](https://linux.do/)**：感谢社区在 Muse 生态玩法方向的分享
+- **Linux.do 社区**：感谢社区在 Muse 生态玩法、原生审批与角色卡实践方向的分享（参考讨论：[linux.do/t/topic/2947924](https://linux.do/t/topic/2947924)）
 - **[muse-cli](https://pypi.org/project/muse-cli/)**：提供 Meta Muse Noise-XX 加密网关底层通信能力
 - **社区生态启发项目**：[MuseConnect](https://github.com/znc15/MuseConnect)、[MuseLink](https://github.com/Aenvo/MuseLink)、[qq-muse-relay](https://github.com/AesonDotNet/qq-muse-relay)、[muse-launcher-windows](https://github.com/seekstars306/muse-launcher-windows)
 - **多智能体群聊架构启发**：`agentes.chat`（消息路由与防环跳数设计）与 `Paperclip`（频道上下文分层思路）

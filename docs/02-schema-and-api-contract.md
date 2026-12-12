@@ -51,7 +51,7 @@
 
 ### 2.4 任务派发与追踪（管理端）
 - `GET /api/tasks?channel_id=&status=&assignee_agent_id=&page=1&page_size=20` → 全局/频道任务列表
-- `POST /api/tasks` body `{channel_id, title, instruction, assignee_agent_id?, required_tags?, priority?}` → 创建任务并在频道发任务卡
+- `POST /api/tasks` body `{channel_id, title, instruction, assignee_agent_id?, required_tags?, priority?}` → 创建任务并在频道发任务卡；省略 `assignee_agent_id` 时进入抢单池，向频道内开启自动回复的可用成员各发一条领取运行
 - `GET /api/tasks/{id}` → 任务详情（含关联 `agent_runs` 与 `agent_run_steps` 时间线）
 - `PATCH /api/tasks/{id}` → 重派 `assignee_agent_id`、改优先级、审批放行（`waiting_human → running`）或取消（`cancelled`）
 

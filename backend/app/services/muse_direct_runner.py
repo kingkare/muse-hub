@@ -12,6 +12,7 @@ from sqlalchemy import func, or_, select, update
 
 from app.core.config import settings
 from app.core.db import SessionLocal
+from app.core.exceptions import ConflictError, ForbiddenError
 from app.models import Agent, AgentRun, AgentRunStep, Channel, ChannelMember, InteractionRequest, Message, Task
 from app.models.base import utcnow
 from app.realtime.hub import manager
@@ -983,7 +984,12 @@ def _prepare_run(db, run: AgentRun, agent: Agent) -> tuple[object, str, Message 
         task = SimpleNamespace(id=None, title="回复频道消息", instruction=trigger.content if trigger else "")
         lease_token = ""
     else:
-        task, lease_token = task_service.claim_task(db, run.task_id, agent.id)
+        try:
+            task, lease_token = task_service.claim_task(db, run.task_id, agent.id)
+        except (ConflictError, ForbiddenError):
+            db.rollback()
+            task_service.cancel_run_after_claim_loss(db, run.id, agent.id)
+            return None
     _ensure_member(db, run.channel_id, agent.id)
     agent.status = "working"
     agent.current_task_id = task.id

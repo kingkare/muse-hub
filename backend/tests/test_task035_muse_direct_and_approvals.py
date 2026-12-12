@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.db import SessionLocal
 from app.core.security import decrypt_secret
-from app.models import Agent, AgentRun, InteractionRequest, Message
+from app.models import Agent, AgentRun, InteractionRequest, Message, Task
 from app.services import muse_direct_client, muse_direct_runner
 
 
@@ -249,6 +249,44 @@ def test_muse_direct_runner_replies_in_dm_and_marks_auth_expiry(client, admin_he
     _post(client, admin_headers, dm["id"], "再试一次")
     assert asyncio.run(muse_direct_runner.run_once()) == 1
     assert _stored_agent(agent["id"]).status == "auth_expired"
+
+
+def test_muse_direct_runner_pool_task_executes_once(client, admin_headers, agent_factory, monkeypatch):
+    first = agent_factory(transport="muse_direct", muse_cookie="hatch_sess=pool-one")
+    second = agent_factory(transport="muse_direct", muse_cookie="hatch_sess=pool-two")
+    channel = _create_channel(client, admin_headers, "pool-run")
+    _add_member(client, admin_headers, channel["id"], first["id"])
+    _add_member(client, admin_headers, channel["id"], second["id"])
+    response = client.post(
+        "/api/tasks",
+        json={
+            "channel_id": channel["id"],
+            "title": "抢单池视频任务",
+            "instruction": "生成一个测试视频",
+            "required_tags": [],
+            "priority": "urgent",
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 201, response.text
+    task = _data(response)
+    assert {run["agent_id"] for run in task["agent_runs"]} == {first["id"], second["id"]}
+
+    calls = []
+
+    def fake_send(snapshot, prompt, session_id=None, **_kwargs):
+        calls.append((snapshot.id, prompt))
+        return "抢单池唯一回复"
+
+    monkeypatch.setattr(muse_direct_client, "send_message", fake_send)
+    asyncio.run(muse_direct_runner.run_once())
+    assert len(calls) == 1
+    assert "抢单池视频任务" in calls[0][1]
+    with SessionLocal() as db:
+        stored = db.get(Agent, calls[0][0])
+        assert stored.status == "idle" and stored.current_task_id is None
+        task_row = db.get(Task, task["id"])
+        assert task_row.status == "done" and task_row.assignee_agent_id in (first["id"], second["id"])
 
 
 def test_proxy_environment_is_restored_after_direct_session(monkeypatch):

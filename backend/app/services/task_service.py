@@ -161,7 +161,10 @@ def create_task(db: Session, payload: TaskCreate, creator: User) -> tuple[Task, 
     )
     db.add(card)
     db.flush()
-    runs = _queue_assignee(db, channel, task, card, assignee)
+    if assignee is not None:
+        runs = _queue_assignee(db, channel, task, card, assignee)
+    else:
+        runs = _queue_pool(db, channel, task, card)
     db.commit()
     db.refresh(task)
     db.refresh(card)
@@ -188,6 +191,41 @@ def _queue_assignee(
     db.add(run)
     db.flush()
     return [run]
+
+
+def _pool_agents(db: Session, channel: Channel) -> list[Agent]:
+    """Return auto-reply members that can be woken for a pool task."""
+    statement = (
+        select(Agent)
+        .join(ChannelMember, ChannelMember.agent_id == Agent.id)
+        .where(
+            ChannelMember.channel_id == channel.id,
+            ChannelMember.auto_reply.is_(True),
+            Agent.status.not_in(("pending_handshake", "offline")),
+        )
+        .order_by(ChannelMember.id.asc())
+    )
+    return list(db.scalars(statement).all())
+
+
+def _queue_pool(db: Session, channel: Channel, task: Task, card: Message) -> list[AgentRun]:
+    """Queue one claim run per eligible member so a pool task wakes its workers."""
+    runs: list[AgentRun] = []
+    for agent in _pool_agents(db, channel):
+        run = AgentRun(
+            channel_id=channel.id,
+            trigger_message_id=card.id,
+            task_id=task.id,
+            agent_id=agent.id,
+            trigger_type="task",
+            status="queued",
+            hop_count=0,
+        )
+        db.add(run)
+        runs.append(run)
+    if runs:
+        db.flush()
+    return runs
 
 
 def list_tasks(
@@ -264,11 +302,16 @@ def update_task(db: Session, task_id: int, payload: TaskUpdate) -> Task:
     return get_task(db, task_id)
 
 
-def _cancel_queued_task_runs(db: Session, task_id: int, reason: str, commit: bool = True) -> int:
+def _cancel_queued_task_runs(
+    db: Session, task_id: int, reason: str, commit: bool = True, exclude_agent_id: int | None = None
+) -> int:
     """Cancel queued runs with a task and status guard."""
+    conditions = [AgentRun.task_id == task_id, AgentRun.status == "queued"]
+    if exclude_agent_id is not None:
+        conditions.append(AgentRun.agent_id != exclude_agent_id)
     result = db.execute(
         update(AgentRun)
-        .where(AgentRun.task_id == task_id, AgentRun.status == "queued")
+        .where(*conditions)
         .values(status="cancelled", finished_at=utcnow(), error_detail=reason)
     )
     if commit:
@@ -279,6 +322,24 @@ def _cancel_queued_task_runs(db: Session, task_id: int, reason: str, commit: boo
 def _cancel_task_runs(db: Session, task_id: int) -> int:
     """Cancel queued runs belonging to a cancelled task."""
     return _cancel_queued_task_runs(db, task_id, "task_cancelled")
+
+
+def cancel_run_after_claim_loss(db: Session, run_id: int, agent_id: int) -> AgentRun | None:
+    """Cancel a queued or running run whose agent lost a task claim race."""
+    result = db.execute(
+        update(AgentRun)
+        .where(
+            AgentRun.id == run_id,
+            AgentRun.agent_id == agent_id,
+            AgentRun.status.in_(("queued", "running")),
+        )
+        .values(status="cancelled", finished_at=utcnow(), error_detail="task_claimed_by_other")
+    )
+    if result.rowcount == 0:
+        db.rollback()
+        return None
+    db.commit()
+    return db.get(AgentRun, run_id)
 
 
 def _reassign_task(
@@ -359,6 +420,9 @@ def claim_task(db: Session, task_id: int, agent_id: int, lease_seconds: int = LE
         db.rollback()
         current = get_task(db, task_id)
         raise ConflictError(f"任务已被领取或状态不可领取：{current.status}")
+    _cancel_queued_task_runs(
+        db, task_id, "task_claimed_by_other", commit=False, exclude_agent_id=agent_id
+    )
     db.commit()
     return get_task(db, task_id), token
 

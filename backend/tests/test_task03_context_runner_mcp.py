@@ -493,6 +493,63 @@ def test_approval_preserves_lease_for_progress_and_complete(client, admin_header
         assert db.get(Agent, agent["id"]).status == "idle"
 
 
+def test_hosted_runner_cancels_run_after_task_assignment_conflict(client, admin_headers, agent_factory):
+    owner = agent_factory(transport="hosted", model_id="mock-model")
+    loser = agent_factory(transport="hosted", model_id="mock-model")
+    channel = _create_channel(client, admin_headers)
+    _add_member(client, admin_headers, channel["id"], owner["id"])
+    _add_member(client, admin_headers, channel["id"], loser["id"])
+    task = _create_task(client, admin_headers, channel["id"], owner["id"])
+
+    with SessionLocal() as db:
+        card = db.scalar(
+            select(Message).where(Message.task_id == task["id"], Message.msg_type == "task_card")
+        )
+        run = AgentRun(
+            channel_id=channel["id"],
+            trigger_message_id=card.id,
+            task_id=task["id"],
+            agent_id=loser["id"],
+            trigger_type="task",
+            status="queued",
+            hop_count=0,
+        )
+        db.add(run)
+        db.commit()
+        assert hosted_runner._prepare_run(db, run, db.get(Agent, loser["id"])) is None
+        stored = db.get(AgentRun, run.id)
+        assert stored.status == "cancelled" and stored.error_detail == "task_claimed_by_other"
+
+    assert_envelope(
+        client.patch(f"/api/tasks/{task['id']}", json={"status": "cancelled"}, headers=admin_headers)
+    )
+
+
+def test_hosted_runner_pool_task_executes_once(client, admin_headers, agent_factory, monkeypatch):
+    first = agent_factory(transport="hosted", model_id="mock-model")
+    second = agent_factory(transport="hosted", model_id="mock-model")
+    channel = _create_channel(client, admin_headers)
+    _add_member(client, admin_headers, channel["id"], first["id"])
+    _add_member(client, admin_headers, channel["id"], second["id"])
+    task = _create_task(client, admin_headers, channel["id"])
+    calls = []
+
+    async def fake_wb2api(agent_obj, task_obj, context):
+        calls.append((agent_obj.id, task_obj.id))
+        return "抢单池唯一回复"
+
+    monkeypatch.setattr(hosted_runner, "_call_wb2api", fake_wb2api)
+    processed = asyncio.run(hosted_runner.run_once(limit_per_agent=3))
+    assert processed >= 1
+    assert len(calls) == 1
+    assert calls[0][1] == task["id"]
+    with SessionLocal() as db:
+        stored = db.get(Task, task["id"])
+        assert stored.status == "done" and stored.assignee_agent_id in (first["id"], second["id"])
+        runs = list(db.scalars(select(AgentRun).where(AgentRun.task_id == task["id"])).all())
+        assert sorted(run.status for run in runs) == ["cancelled", "done"]
+
+
 def test_hosted_runner_broadcasts_message_created_in_realtime(client, admin_headers, agent_factory, monkeypatch):
     """The hosted reply must be visible to browser WebSocket subscribers immediately."""
     agent = agent_factory(transport="hosted", model_id="mock-model")

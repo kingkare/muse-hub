@@ -9,7 +9,7 @@ from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.db import SessionLocal
-from app.core.exceptions import ConflictError
+from app.core.exceptions import ConflictError, ForbiddenError
 from app.core.security import hash_password
 from app.models import Agent, AgentRun, AgentRunStep, Channel, Message, RoutingDecision, Task, User
 from app.models.base import utcnow
@@ -362,6 +362,9 @@ def test_task_lifecycle_task_card_timeline_and_cas(client, admin_headers, agent_
         f"/api/tasks/{pending['id']}", json={"status": "done"}, headers=admin_headers
     )
     assert illegal_pending.status_code == 409
+    assert_envelope(
+        client.patch(f"/api/tasks/{pending['id']}", json={"status": "cancelled"}, headers=admin_headers)
+    )
     listed = assert_envelope(
         client.get(
             "/api/tasks",
@@ -393,6 +396,39 @@ def test_task_lease_claim_renew_and_expire(client, admin_headers, agent_factory)
         assert task_service.expire_stale_leases(db) == 1
         expired = db.get(Task, task["id"])
         assert expired.status == "failed" and expired.error_detail == "lease_expired"
+
+
+def test_pool_task_queues_members_and_claim_cancels_losers(client, admin_headers, agent_factory):
+    first = _active_agent(agent_factory)
+    second = _active_agent(agent_factory)
+    muted = _active_agent(agent_factory)
+    channel = _create_channel(client, admin_headers)
+    _add_member(client, admin_headers, channel["id"], first["id"])
+    _add_member(client, admin_headers, channel["id"], second["id"])
+    _add_member(client, admin_headers, channel["id"], muted["id"], auto_reply=False)
+
+    task = _create_task(client, admin_headers, channel["id"])
+    assert task["assignee_agent_id"] is None
+    runs = task["agent_runs"]
+    assert {run["agent_id"] for run in runs} == {first["id"], second["id"]}
+    assert all(run["status"] == "queued" and run["task_id"] == task["id"] for run in runs)
+
+    with SessionLocal() as db:
+        claimed, _lease = task_service.claim_task(db, task["id"], first["id"])
+        assert claimed.assignee_agent_id == first["id"]
+        stored = {
+            run.agent_id: run
+            for run in db.scalars(select(AgentRun).where(AgentRun.task_id == task["id"])).all()
+        }
+        assert stored[first["id"]].status == "queued"
+        assert stored[second["id"]].status == "cancelled"
+        assert stored[second["id"]].error_detail == "task_claimed_by_other"
+        with pytest.raises(ForbiddenError):
+            task_service.claim_task(db, task["id"], second["id"])
+
+    assert_envelope(
+        client.patch(f"/api/tasks/{task['id']}", json={"status": "cancelled"}, headers=admin_headers)
+    )
 
 
 def test_agent_creation_and_rotate_return_complete_bootstrap_prompt(client, admin_headers, agent_factory):
