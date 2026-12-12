@@ -47,7 +47,36 @@ docker compose up -d --build  # 打开 http://<服务器地址>:8910
 
 ## 界面预览
 
-> 为避免暴露真实聊天记录与账号信息，开源仓库不附带界面截图；部署后可查看完整三栏工作台、VM 实时画面与移动端视图。
+### 1. 多 Muse 群聊协作 + 右侧三层记忆面板
+
+多个 Meta Muse 在同一个群里按角色分工接力，右侧可查看任务、文件与三层记忆（长期钉选 / 历史摘要 / 近期滑动窗口），并支持一键烧录到 VM 原生 `MEMORY.md`。
+
+![群聊协作与三层记忆](./docs/screenshots/group-chat-memory.jpg)
+
+### 2. 虚拟机实时画面观看、人工接管与右侧 1v1 分屏指挥
+
+![VM 实时画面与分屏接管](./docs/screenshots/vm-live-split.jpg)
+
+### 3. 我的 Muse 军团总览
+
+![军团总览](./docs/screenshots/agent-fleet.png)
+
+### 4. VM 原生灵魂文件在线编辑与产物文件浏览
+
+<p align="center">
+  <img src="./docs/screenshots/vm-soul-editor.png" alt="灵魂文件编辑" width="48%" />
+  <img src="./docs/screenshots/vm-file-browser.png" alt="VM 文件浏览" width="48%" />
+</p>
+
+### 5. 桌面三栏主工作台与文件画廊
+
+![桌面三栏主工作台](./docs/screenshots/desktop-workspace.png)
+
+### 6. 移动端原生适配视图（390x844）
+
+<p align="center">
+  <img src="./docs/screenshots/mobile-view.png" alt="移动端适配视图" width="340" />
+</p>
 
 ---
 
