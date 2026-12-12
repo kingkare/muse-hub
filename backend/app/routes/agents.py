@@ -20,6 +20,7 @@ from app.schemas.agent import (
     AgentHealthCheckRequest,
     AgentMuseCredentials,
     AgentMuseQuota,
+    AgentMuseQuotaRow,
     AgentOut,
     AgentStatus,
     AgentTokenOut,
@@ -134,6 +135,12 @@ def list_meta_sessions(agent_id: int, db: Session = Depends(get_db)) -> dict:
 def get_muse_quota(agent_id: int, db: Session = Depends(get_db)) -> dict:
     """Return the account's plan, weekly usage and top-up token balance."""
     return {"data": AgentMuseQuota(**agent_service.get_muse_quota(db, agent_id))}
+
+
+@router.get("/muse-quotas", response_model=Data[list[AgentMuseQuotaRow]])
+def list_muse_quotas(db: Session = Depends(get_db)) -> dict:
+    """Return a fleet-wide allowance snapshot, including per-account failures."""
+    return {"data": [AgentMuseQuotaRow(**row) for row in agent_service.get_muse_quotas(db)]}
 
 
 @router.get("/{agent_id}/vm-files", response_model=Data[dict])

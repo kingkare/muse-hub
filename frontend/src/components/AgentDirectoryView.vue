@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Plus, MessageCircle, Globe, Settings2, Sparkles, Monitor, Brain, Settings, HeartPulse, Users } from 'lucide-vue-next'
+import { Plus, MessageCircle, Globe, Settings2, Sparkles, Monitor, Brain, Settings, HeartPulse, Users, Gauge } from 'lucide-vue-next'
 import { agentApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
 import FleetProfileModal from '@/components/FleetProfileModal.vue'
 import AgentQuotaInline from '@/components/AgentQuotaInline.vue'
+import AgentQuotaCenter from '@/components/AgentQuotaCenter.vue'
 import type { AgentHealthResultOut, AgentOut } from '@/types/muse'
 
 defineProps<{ agents: AgentOut[]; onlineCount: number }>()
@@ -23,7 +24,14 @@ const emit = defineEmits<{
 
 const checkingHealth = ref(false)
 const fleetProfileOpen = ref(false)
+const quotaCenterOpen = ref(false)
+const quotaCenterAgentId = ref<number | null>(null)
 const healthMap = ref<Record<number, AgentHealthResultOut>>({})
+
+function openQuotaCenter(agentId?: number) {
+  quotaCenterAgentId.value = agentId ?? null
+  quotaCenterOpen.value = true
+}
 
 async function runHealthCheck() {
   if (checkingHealth.value) return
@@ -67,6 +75,9 @@ function avatarColor(seed: number): string {
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button :disabled="checkingHealth" title="批量探测所有直连 Muse 虚拟机连通性并在失效时自动续期" class="px-2.5 py-1.5 rounded-lg border border-[#B7EB8F] bg-[#F6FFED] text-[#237804] hover:bg-[#E8F8E5] disabled:opacity-50 text-xs font-medium inline-flex items-center gap-1" @click="runHealthCheck">
           <HeartPulse class="w-3.5 h-3.5" :class="{ 'animate-pulse': checkingHealth }" />{{ checkingHealth ? '巡检中...' : '一键巡检' }}
+        </button>
+        <button title="查看全部 Muse 账号的官方额度与用量" class="px-2.5 py-1.5 rounded-lg border border-[#DCE5FA] bg-[#F5F8FF] text-[#3370FF] hover:bg-[#EBF2FF] text-xs font-medium inline-flex items-center gap-1" @click="openQuotaCenter()">
+          <Gauge class="w-3.5 h-3.5" />额度总览
         </button>
         <button title="统一设置全军团主人称呼 (USER.md) 与公共守则 (AGENTS.md)" class="px-2.5 py-1.5 rounded-lg border border-[#FFD591] bg-[#FFF7E6] text-[#AD4E00] hover:bg-[#FFE7BA] text-xs font-medium inline-flex items-center gap-1" @click="fleetProfileOpen = true">
           <Users class="w-3.5 h-3.5" />全军团档案
@@ -114,7 +125,7 @@ function avatarColor(seed: number): string {
             <div class="p-2.5 rounded-lg bg-[#F7F8FA] border border-[#EEF0F4] text-xs text-[#4E5969] line-clamp-2 min-h-[44px]">
               {{ a.system_prompt?.trim() || '未单独设置人设（已自动启用默认团队协作守则，可去角色库一键赋予人设）' }}
             </div>
-            <AgentQuotaInline v-if="a.transport === 'muse_direct' && a.has_muse_cookie" :agent-id="a.id" />
+            <AgentQuotaInline v-if="a.transport === 'muse_direct' && a.has_muse_cookie" :agent-id="a.id" @open-detail="openQuotaCenter" />
             <div v-if="healthMap[a.id]" class="text-[11px] px-2.5 py-1 rounded-md border flex items-center justify-between" :class="healthMap[a.id].ok ? 'bg-[#E8F8E5] border-[#B7EB8F] text-[#237804]' : healthMap[a.id].refreshed ? 'bg-[#EBF2FF] border-[#BFD5FF] text-[#3370FF]' : 'bg-[#FEECEB] border-[#FECACA] text-[#CF1322]'">
               <span>{{ healthMap[a.id].ok ? 'VM 健康在线' : healthMap[a.id].refreshed ? 'Cookie 已自动无头续期' : (healthMap[a.id].error || healthMap[a.id].status) }}</span>
               <span v-if="healthMap[a.id].latency_ms" class="font-mono">{{ healthMap[a.id].latency_ms }}ms</span>
@@ -143,5 +154,6 @@ function avatarColor(seed: number): string {
     </div>
 
     <FleetProfileModal :open="fleetProfileOpen" :agents="agents" @close="fleetProfileOpen = false" @toast="emit('toast', $event)" />
+    <AgentQuotaCenter :open="quotaCenterOpen" :initial-agent-id="quotaCenterAgentId" @close="quotaCenterOpen = false" />
   </main>
 </template>

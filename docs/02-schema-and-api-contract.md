@@ -36,6 +36,7 @@
 - `POST /api/agents/{id}/rotate-token` → 重置并返回新明文 Token + 新 `bootstrap_prompt`（外部 Agent 重置为 `pending_handshake`）
 - `DELETE /api/agents/{id}` → 删除智能体
 - `GET /api/agents/{id}/muse-quota` → 读取该 Muse 直连账号的官方套餐、周用量、重置时间与额外词元余额（仅 `transport=muse_direct` 且已保存 Cookie 时可用）
+- `GET /api/agents/muse-quotas` → 批量读取全部已登录 Muse 直连账号的额度快照；单个账号读取失败时以 `ok=false` 与 `error_code`（`cookie_expired` / `upstream_error`）隔离，供「额度中心」汇总、排序与详情展示
 
 ### 2.3 频道、成员、私聊与消息（管理端）
 - `GET /api/channels?channel_type=group|dm` / `POST /api/channels` / `PATCH /api/channels/{id}`（含 `is_muted`、`max_hops`）

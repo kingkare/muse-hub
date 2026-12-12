@@ -376,6 +376,15 @@ export interface AgentMuseQuotaOut {
   entry_point_cta_label: string | null
 }
 
+export interface AgentMuseQuotaRowOut {
+  agent_id: number
+  handle: string
+  display_name: string
+  ok: boolean
+  error_code: string | null
+  quota: AgentMuseQuotaOut | null
+}
+
 export interface AgentHealthResultOut {
   agent_id: number
   handle: string

@@ -119,6 +119,17 @@ class AgentMuseQuota(BaseModel):
     entry_point_cta_label: str | None = None
 
 
+class AgentMuseQuotaRow(BaseModel):
+    """One row in the fleet-wide allowance overview."""
+
+    agent_id: int
+    handle: str
+    display_name: str
+    ok: bool
+    error_code: str | None = None
+    quota: AgentMuseQuota | None = None
+
+
 class AgentHealthCheckRequest(BaseModel):
     """Optional switches for the bulk VM health probe."""
 

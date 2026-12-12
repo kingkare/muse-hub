@@ -1,6 +1,7 @@
 """Agent registry business logic."""
 
 import json
+import logging
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +12,8 @@ from app.core.exceptions import AppError, ConflictError, NotFoundError, Unauthor
 from app.core.security import encrypt_secret, generate_agent_token, hash_agent_token
 from app.models import Agent, Channel, ChannelMember
 from app.schemas.agent import AgentCreate, AgentMuseCredentials, AgentUpdate
+
+logger = logging.getLogger(__name__)
 
 
 def _initial_status(transport: str, has_cookie: bool = False) -> str:
@@ -207,6 +210,30 @@ def get_muse_quota(db: Session, agent_id: int) -> dict:
         "topup_row_value_label": subscription.get("topupRowValueLabel"),
         "entry_point_cta_label": subscription.get("entryPointCtaLabel"),
     }
+
+
+def get_muse_quotas(db: Session) -> list[dict]:
+    """Read every direct Muse account's allowance, keeping failures per account."""
+    agents = db.scalars(
+        select(Agent).where(Agent.transport == "muse_direct", Agent.muse_cookie_enc.isnot(None)).order_by(Agent.id)
+    ).all()
+    rows: list[dict] = []
+    for agent in agents:
+        try:
+            quota = get_muse_quota(db, agent.id)
+            rows.append({"agent_id": agent.id, "handle": agent.handle, "display_name": agent.display_name,
+                         "ok": True, "error_code": None, "quota": quota})
+        except UnauthorizedError:
+            rows.append({"agent_id": agent.id, "handle": agent.handle, "display_name": agent.display_name,
+                         "ok": False, "error_code": "cookie_expired", "quota": None})
+        except (AppError, ConflictError):
+            rows.append({"agent_id": agent.id, "handle": agent.handle, "display_name": agent.display_name,
+                         "ok": False, "error_code": "upstream_error", "quota": None})
+        except Exception:  # noqa: BLE001 - one bad account must not hide the rest
+            logger.exception("unexpected quota failure for agent %s", agent.id)
+            rows.append({"agent_id": agent.id, "handle": agent.handle, "display_name": agent.display_name,
+                         "ok": False, "error_code": "upstream_error", "quota": None})
+    return rows
 
 
 def delete_agent(db: Session, agent_id: int) -> None:

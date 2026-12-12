@@ -3,6 +3,7 @@ import type {
   AgentCreated,
   AgentHealthResultOut,
   AgentMuseQuotaOut,
+  AgentMuseQuotaRowOut,
   AgentOut,
   AgentTokenOut,
   ChannelMemberOut,
@@ -72,6 +73,8 @@ export const agentApi = {
     }),
   getMuseQuota: (id: number) =>
     apiRequest<AgentMuseQuotaOut>(`/api/agents/${id}/muse-quota`),
+  listMuseQuotas: () =>
+    apiRequest<AgentMuseQuotaRowOut[]>('/api/agents/muse-quotas'),
   listMetaSessions: (id: number) =>
     apiRequest<{ agent_id: number; sessions: MetaSessionItem[] }>(`/api/agents/${id}/meta-sessions`),
 }

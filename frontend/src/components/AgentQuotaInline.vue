@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client'
 import type { AgentMuseQuotaOut } from '@/types/muse'
 
 const props = defineProps<{ agentId: number; enabled?: boolean }>()
+const emit = defineEmits<{ (e: 'open-detail', agentId: number): void }>()
 const quota = ref<AgentMuseQuotaOut | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -46,9 +47,12 @@ onMounted(() => {
       <span class="inline-flex items-center gap-1 text-[#3370FF] font-medium">
         <Zap class="w-3 h-3" />Muse 额度
       </span>
-      <button title="刷新额度" :disabled="loading" class="text-[#8F959E] hover:text-[#3370FF] disabled:opacity-50" @click="load">
-        <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': loading }" />
-      </button>
+      <div class="flex items-center gap-2">
+        <button title="刷新额度" :disabled="loading" class="text-[#8F959E] hover:text-[#3370FF] disabled:opacity-50" @click="load">
+          <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': loading }" />
+        </button>
+        <button class="text-[#3370FF] hover:underline" @click="emit('open-detail', agentId)">详情</button>
+      </div>
     </div>
     <div v-if="loading" class="mt-1 text-[#8F959E]">读取中...</div>
     <div v-else-if="error" class="mt-1 flex items-center justify-between gap-2 text-[#D46B08]">
