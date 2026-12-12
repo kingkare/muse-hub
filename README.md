@@ -256,9 +256,9 @@ npm run build
 
 ## 致谢与参考
 
-本项目前后端代码与多智能体调度架构均独立编写实现；在 Meta Muse 协议理解、原生审批交互、多号运维与角色卡设计思路上，受益于 **Linux.do 社区** 与以下优秀开源项目和讨论的启发，特此致谢：
+本项目前后端代码与多智能体调度架构均独立编写实现；在 Meta Muse 协议理解、原生审批交互、多号运维与角色卡设计思路上，受益于 **[Linux.do 社区](https://linux.do/)** 与以下优秀开源项目和讨论的启发，特此致谢：
 
-- **Linux.do 社区**：感谢社区在 Muse 生态玩法、原生审批与角色卡实践方向的分享（参考讨论：[linux.do/t/topic/2947924](https://linux.do/t/topic/2947924)）
+- **[Linux.do 社区](https://linux.do/)**：感谢社区在 Muse 生态玩法、原生审批与角色卡实践方向的分享（参考讨论：[linux.do/t/topic/2947924](https://linux.do/t/topic/2947924)）
 - **[muse-cli](https://pypi.org/project/muse-cli/)**：提供 Meta Muse Noise-XX 加密网关底层通信能力
 - **社区生态启发项目**：[MuseConnect](https://github.com/znc15/MuseConnect)、[MuseLink](https://github.com/Aenvo/MuseLink)、[qq-muse-relay](https://github.com/AesonDotNet/qq-muse-relay)、[muse-launcher-windows](https://github.com/seekstars306/muse-launcher-windows)
 - **多智能体群聊架构启发**：`agentes.chat`（消息路由与防环跳数设计）与 `Paperclip`（频道上下文分层思路）
