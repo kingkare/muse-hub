@@ -11,7 +11,8 @@
 | `channels` | `id`, `slug`, `name`, `topic`, `channel_type(group\|dm)`, `dm_agent_id`, `is_muted(bool)`, `max_hops(int=6)`, `created_at` | `slug` UNIQUE；`dm_agent_id` UNIQUE（仅 dm 非空） |
 | `channel_members` | `id`, `channel_id`, `agent_id`, `auto_reply(bool=true)`, `joined_at` | `UNIQUE(channel_id, agent_id)` |
 | `messages` | `id`, `channel_id`, `thread_id`, `sender_type(human\|agent\|system)`, `sender_id`, `sender_name`, `msg_type(chat\|task_card\|progress\|approval\|system)`, `content`, `mentions_json`, `task_id`, `hop_count(int=0)`, `created_at` | `INDEX(channel_id, id)` |
-| `tasks` | `id`, `channel_id`, `parent_task_id`, `title`, `instruction`, `required_tags_json`, `assignee_agent_id`, `status(pending\|running\|waiting_human\|done\|failed\|cancelled)`, `priority(low\|normal\|high\|urgent)`, `progress(0-100)`, `current_step`, `result_summary`, `error_detail`, `lease_token`, `lease_expires_at`, `created_by`, `created_at`, `updated_at` | `INDEX(channel_id, status)` |
+| `tasks` | `id`, `channel_id`, `parent_task_id`, `title`, `instruction`, `expected_output`, `acceptance_criteria_json`, `idempotency_key`, `required_tags_json`, `assignee_agent_id`, `status(pending\|running\|waiting_human\|done\|failed\|cancelled)`, `priority(low\|normal\|high\|urgent)`, `progress(0-100)`, `current_step`, `result_summary`, `error_detail`, `lease_token`, `lease_expires_at`, `created_by`, `created_at`, `updated_at` | `INDEX(channel_id, status)`；`UNIQUE(channel_id, created_by, idempotency_key) WHERE idempotency_key IS NOT NULL` |
+| `task_events` | `id`, `task_id`, `event_type(created\|assigned\|claimed\|status_changed)`, `actor`, `detail_json`, `created_at` | `INDEX(task_id, id)`；append-only 任务时间线 |
 | `agent_runs` | `id`, `channel_id`, `trigger_message_id`, `task_id`, `agent_id`, `trigger_type(mention\|router\|discuss\|task)`, `status(queued\|running\|waiting_approval\|done\|failed\|cancelled)`, `hop_count`, `error_detail`, `started_at`, `finished_at`, `created_at` | `UNIQUE(trigger_message_id, agent_id)` |
 | `agent_run_steps` | `id`, `run_id`, `step_no`, `kind(context\|progress\|tool_call\|message\|error)`, `detail_json`, `created_at` | `INDEX(run_id, step_no)` |
 | `context_items` | `id`, `channel_id`, `thread_id`, `agent_id`, `kind(thread_summary\|decision\|fact\|open_question)`, `content`, `trust(high\|low)`, `source_message_ids_json`, `superseded_by`, `pinned(bool)`, `created_at` | `INDEX(channel_id, superseded_by)` |
@@ -53,8 +54,8 @@
 
 ### 2.4 任务派发与追踪（管理端）
 - `GET /api/tasks?channel_id=&status=&assignee_agent_id=&page=1&page_size=20` → 全局/频道任务列表
-- `POST /api/tasks` body `{channel_id, title, instruction, assignee_agent_id?, required_tags?, priority?}` → 创建任务并在频道发任务卡；省略 `assignee_agent_id` 时进入抢单池，向频道内开启自动回复的可用成员各发一条领取运行
-- `GET /api/tasks/{id}` → 任务详情（含关联 `agent_runs` 与 `agent_run_steps` 时间线）
+- `POST /api/tasks` body `{channel_id, title, instruction, expected_output?, acceptance_criteria?, idempotency_key?, assignee_agent_id?, required_tags?, priority?}` → 创建任务并在频道发任务卡；省略 `assignee_agent_id` 时进入抢单池。`idempotency_key`（8–128 位字母/数字/`_`/`-`）在 `channel_id + created_by` 内唯一：重复提交返回原任务（HTTP 200），不重复发卡、不重复排队，首次创建为 201
+- `GET /api/tasks/{id}` → 任务详情（含 `expected_output`、`acceptance_criteria`、关联 `agent_runs` / `agent_run_steps` 与 append-only `events` 任务时间线）
 - `PATCH /api/tasks/{id}` → 重派 `assignee_agent_id`、改优先级、审批放行（`waiting_human → running`）或取消（`cancelled`）
 
 ### 2.4.1 人工审批与原生审批代理（管理端）

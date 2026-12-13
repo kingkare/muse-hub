@@ -18,16 +18,27 @@ const emit = defineEmits<{
 
 const title = ref('')
 const instruction = ref('')
+const expectedOutput = ref('')
+const acceptanceText = ref('')
+const idempotencyKey = ref('')
 const assigneeId = ref<string>('')
 const priority = ref<'low' | 'normal' | 'high' | 'urgent'>('normal')
 const loading = ref(false)
 const errorMsg = ref('')
+
+function newIdempotencyKey() {
+  const random = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return `task-${random}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 128)
+}
 
 watch(
   () => props.open,
   () => {
     title.value = ''
     instruction.value = ''
+    expectedOutput.value = ''
+    acceptanceText.value = ''
+    idempotencyKey.value = newIdempotencyKey()
     assigneeId.value = props.channel?.channel_type === 'dm' && props.channel.dm_agent_id ? String(props.channel.dm_agent_id) : ''
     priority.value = 'normal'
     errorMsg.value = ''
@@ -43,6 +54,9 @@ async function submit() {
       channel_id: props.channel.id,
       title: title.value.trim(),
       instruction: instruction.value.trim(),
+      expected_output: expectedOutput.value.trim() || null,
+      acceptance_criteria: acceptanceText.value.split('\n').map((item) => item.trim()).filter(Boolean),
+      idempotency_key: idempotencyKey.value,
       assignee_agent_id: assigneeId.value ? Number(assigneeId.value) : null,
       priority: priority.value,
       required_tags: [],
@@ -87,6 +101,27 @@ async function submit() {
             placeholder="清晰描述执行步骤与验收标准..."
             class="w-full px-3 py-2 rounded-md border border-[#DEE0E3] focus:outline-none focus:border-[#3370FF] resize-none"
           />
+        </div>
+
+        <div class="rounded-xl border border-[#EBEDF0] bg-[#FCFCFD] p-3 space-y-2">
+          <div class="space-y-1">
+            <label class="text-[#646A73] font-medium">期望产出</label>
+            <textarea
+              v-model="expectedOutput"
+              rows="2"
+              placeholder="描述可交付物，例如：一份包含复现步骤的排查报告"
+              class="w-full px-3 py-2 rounded-md border border-[#DEE0E3] focus:outline-none focus:border-[#3370FF] resize-none"
+            />
+          </div>
+          <div class="space-y-1">
+            <label class="text-[#646A73] font-medium">验收标准 <span class="text-[10px] font-normal text-[#8F959E]">每行一条</span></label>
+            <textarea
+              v-model="acceptanceText"
+              rows="2"
+              placeholder="例如：包含可复现命令&#10;包含实际输出与结论"
+              class="w-full px-3 py-2 rounded-md border border-[#DEE0E3] focus:outline-none focus:border-[#3370FF] resize-none"
+            />
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">

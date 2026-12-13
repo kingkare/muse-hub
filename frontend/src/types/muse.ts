@@ -171,12 +171,23 @@ export interface AgentRunOut {
   steps: AgentRunStepOut[]
 }
 
+export interface TaskEventOut {
+  id: number
+  task_id: number
+  event_type: string
+  actor: string
+  detail: Record<string, unknown>
+  created_at: string
+}
+
 export interface TaskOut {
   id: number
   channel_id: number
   parent_task_id: number | null
   title: string
   instruction: string
+  expected_output: string | null
+  acceptance_criteria: string[]
   required_tags: string[]
   assignee_agent_id: number | null
   status: 'pending' | 'running' | 'waiting_human' | 'done' | 'failed' | 'cancelled'
@@ -190,6 +201,7 @@ export interface TaskOut {
   created_at: string
   updated_at: string
   agent_runs?: AgentRunOut[]
+  events?: TaskEventOut[]
 }
 
 export interface InteractionChoice {

@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,12 +44,16 @@ def list_tasks(
 @router.post("", response_model=Data[TaskDetail], status_code=201)
 async def create_task(
     payload: TaskCreate,
+    response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
 ) -> dict:
-    """Create a task, publish a task_card and notify subscribers."""
-    task, card, runs = task_service.create_task(db, payload, user)
+    """Create a task once per idempotency key and publish its task_card."""
+    task, card, runs, created = task_service.create_task(db, payload, user)
     data = _task_detail(db, task.id)
+    if not created:
+        response.status_code = 200
+        return {"data": data}
     await manager.broadcast(task.channel_id, "task.updated", task_service.task_to_dict(task))
     await manager.broadcast(
         task.channel_id, "message.created", MessageOut.model_validate(card).model_dump(mode="json")
@@ -130,8 +134,13 @@ def get_task(task_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 @router.patch("/{task_id}", response_model=Data[TaskDetail])
-async def update_task(task_id: int, payload: TaskUpdate, db: Session = Depends(get_db)) -> dict:
+async def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+) -> dict:
     """Patch task fields or perform a guarded CAS status transition."""
-    task = task_service.update_task(db, task_id, payload)
+    task = task_service.update_task(db, task_id, payload, user.username)
     await manager.broadcast(task.channel_id, "task.updated", task_service.task_to_dict(task))
     return {"data": _task_detail(db, task.id)}

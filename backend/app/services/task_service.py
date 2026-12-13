@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
-from app.models import Agent, AgentRun, AgentRunStep, Channel, ChannelMember, Message, Task, User
+from app.models import (
+    Agent, AgentRun, AgentRunStep, Channel, ChannelMember, Message, Task, TaskEvent, User,
+)
 from app.models.base import utcnow
 from app.schemas.task import TaskCreate, TaskUpdate
 from app.services import agent_service, channel_service
@@ -67,14 +69,31 @@ def run_to_dict(run: AgentRun, steps: list[AgentRunStep] | None = None) -> dict:
     }
 
 
-def task_to_dict(task: Task, runs: list[AgentRun] | None = None) -> dict:
-    """Serialize a task with an optional run timeline."""
+def event_to_dict(event: TaskEvent) -> dict:
+    """Serialize one append-only task event."""
+    detail = _load_json(event.detail_json)
+    return {
+        "id": event.id,
+        "task_id": event.task_id,
+        "event_type": event.event_type,
+        "actor": event.actor,
+        "detail": detail if isinstance(detail, dict) else {},
+        "created_at": event.created_at,
+    }
+
+
+def task_to_dict(
+    task: Task, runs: list[AgentRun] | None = None, events: list[TaskEvent] | None = None
+) -> dict:
+    """Serialize a task with optional run and event timelines."""
     return {
         "id": task.id,
         "channel_id": task.channel_id,
         "parent_task_id": task.parent_task_id,
         "title": task.title,
         "instruction": task.instruction,
+        "expected_output": task.expected_output,
+        "acceptance_criteria": task.acceptance_criteria,
         "required_tags": task.required_tags,
         "assignee_agent_id": task.assignee_agent_id,
         "status": task.status,
@@ -88,6 +107,7 @@ def task_to_dict(task: Task, runs: list[AgentRun] | None = None) -> dict:
         "created_at": task.created_at,
         "updated_at": task.updated_at,
         "agent_runs": [run_to_dict(run) for run in (runs or [])],
+        "events": [event_to_dict(event) for event in (events or [])],
     }
 
 
@@ -114,7 +134,25 @@ def get_task_detail(db: Session, task_id: int) -> dict:
     grouped: dict[int, list[AgentRunStep]] = {}
     for step in steps:
         grouped.setdefault(step.run_id, []).append(step)
-    return task_to_dict(task, runs) | {"agent_runs": [run_to_dict(run, grouped.get(run.id)) for run in runs]}
+    events = list(
+        db.scalars(select(TaskEvent).where(TaskEvent.task_id == task_id).order_by(TaskEvent.id.asc())).all()
+    )
+    return task_to_dict(task, runs, events) | {
+        "agent_runs": [run_to_dict(run, grouped.get(run.id)) for run in runs]
+    }
+
+
+def _record_event(
+    db: Session, task_id: int, event_type: str, actor: str = "system",
+    detail: dict | None = None,
+) -> None:
+    """Append one immutable task lifecycle event."""
+    db.add(TaskEvent(
+        task_id=task_id,
+        event_type=event_type,
+        actor=actor,
+        detail_json=json.dumps(detail or {}, ensure_ascii=False),
+    ))
 
 
 def _ensure_member(db: Session, channel: Channel, agent: Agent) -> None:
@@ -130,23 +168,23 @@ def _ensure_member(db: Session, channel: Channel, agent: Agent) -> None:
         db.add(ChannelMember(channel_id=channel.id, agent_id=agent.id, auto_reply=True))
 
 
-def create_task(db: Session, payload: TaskCreate, creator: User) -> tuple[Task, Message, list[AgentRun]]:
-    """Create a task, publish its task_card and optionally queue its assignee."""
-    channel = channel_service.get_channel(db, payload.channel_id)
-    assignee = agent_service.get_agent(db, payload.assignee_agent_id) if payload.assignee_agent_id else None
-    if assignee is not None:
-        _ensure_member(db, channel, assignee)
-    task = Task(
-        channel_id=payload.channel_id,
-        title=payload.title,
-        instruction=payload.instruction,
-        required_tags_json=json.dumps(payload.required_tags, ensure_ascii=False),
-        assignee_agent_id=assignee.id if assignee else None,
-        priority=payload.priority,
-        created_by=creator.username,
+def _find_idempotent_task(db: Session, payload: TaskCreate, creator: User) -> Task | None:
+    """Return an existing task for the same creator/channel idempotency key."""
+    if not payload.idempotency_key:
+        return None
+    return db.scalar(
+        select(Task).where(
+            Task.channel_id == payload.channel_id,
+            Task.created_by == creator.username,
+            Task.idempotency_key == payload.idempotency_key,
+        )
     )
-    db.add(task)
-    db.flush()
+
+
+def _publish_task_card(
+    db: Session, channel: Channel, task: Task, creator: User, assignee: Agent | None
+) -> Message:
+    """Persist the task_card message that anchors a task in its channel."""
     mentions = [assignee.handle] if assignee else []
     card = Message(
         channel_id=channel.id,
@@ -161,17 +199,59 @@ def create_task(db: Session, payload: TaskCreate, creator: User) -> tuple[Task, 
     )
     db.add(card)
     db.flush()
+    return card
+
+
+def _task_card(db: Session, task: Task) -> Message | None:
+    """Return the canonical task card used as the run trigger."""
+    return db.scalar(
+        select(Message)
+        .where(Message.task_id == task.id, Message.msg_type == "task_card")
+        .order_by(Message.id.asc())
+    )
+
+
+def create_task(
+    db: Session, payload: TaskCreate, creator: User
+) -> tuple[Task, Message, list[AgentRun], bool]:
+    """Create a task once per idempotency key, publish its card and queue work."""
+    existing = _find_idempotent_task(db, payload, creator)
+    if existing is not None:
+        card = _task_card(db, existing)
+        if card is None:
+            raise ConflictError("幂等任务缺少 task_card，无法恢复")
+        runs = list(db.scalars(select(AgentRun).where(AgentRun.task_id == existing.id)).all())
+        return existing, card, runs, False
+    channel = channel_service.get_channel(db, payload.channel_id)
+    assignee = agent_service.get_agent(db, payload.assignee_agent_id) if payload.assignee_agent_id else None
     if assignee is not None:
-        runs = _queue_assignee(db, channel, task, card, assignee)
-    else:
-        runs = _queue_pool(db, channel, task, card)
+        _ensure_member(db, channel, assignee)
+    task = Task(
+        channel_id=payload.channel_id,
+        title=payload.title,
+        instruction=payload.instruction,
+        expected_output=payload.expected_output,
+        acceptance_criteria_json=json.dumps(payload.acceptance_criteria, ensure_ascii=False),
+        idempotency_key=payload.idempotency_key,
+        required_tags_json=json.dumps(payload.required_tags, ensure_ascii=False),
+        assignee_agent_id=assignee.id if assignee else None,
+        priority=payload.priority,
+        created_by=creator.username,
+    )
+    db.add(task)
+    db.flush()
+    _record_event(db, task.id, "created", creator.username, {
+        "assignee_agent_id": task.assignee_agent_id,
+        "required_tags": payload.required_tags,
+    })
+    card = _publish_task_card(db, channel, task, creator, assignee)
+    runs = _queue_assignee(db, channel, task, card, assignee) if assignee else _queue_pool(db, channel, task, card)
     db.commit()
     db.refresh(task)
     db.refresh(card)
     for run in runs:
         db.refresh(run)
-    return task, card, runs
-
+    return task, card, runs, True
 
 def _queue_assignee(
     db: Session, channel: Channel, task: Task, card: Message, assignee: Agent | None
@@ -266,12 +346,16 @@ def _set_assignee(db: Session, task: Task, channel: Channel, agent_id: int | Non
 
 def _apply_task_fields(task: Task, data: dict) -> None:
     """Apply direct mutable fields without allowing null required values."""
-    for field in ("title", "instruction", "priority"):
+    for field in ("title", "instruction", "priority", "expected_output"):
         if field in data and data[field] is not None:
             setattr(task, field, data[field])
+    if data.get("acceptance_criteria") is not None:
+        task.acceptance_criteria_json = json.dumps(data["acceptance_criteria"], ensure_ascii=False)
 
 
-def update_task(db: Session, task_id: int, payload: TaskUpdate) -> Task:
+def update_task(
+    db: Session, task_id: int, payload: TaskUpdate, actor: str = "admin"
+) -> Task:
     """Patch a task; status changes go through a CAS update and legal transition check."""
     task = get_task(db, task_id)
     channel = channel_service.get_channel(db, task.channel_id)
@@ -282,6 +366,10 @@ def update_task(db: Session, task_id: int, payload: TaskUpdate) -> Task:
     previous_assignee = task.assignee_agent_id
     _apply_task_fields(task, data)
     assignee = _set_assignee(db, task, channel, assignee_id) if assignee_set else None
+    if assignee_set and previous_assignee != task.assignee_agent_id:
+        _record_event(db, task.id, "assigned", actor, {
+            "from": previous_assignee, "to": task.assignee_agent_id,
+        })
     if assignee_set and target not in TERMINAL_STATUSES:
         _reassign_task(db, task, channel, previous_assignee, assignee)
     if target is None or target == task.status:
@@ -296,8 +384,11 @@ def update_task(db: Session, task_id: int, payload: TaskUpdate) -> Task:
     if target in TERMINAL_STATUSES:
         extra["lease_token"] = None
         extra["lease_expires_at"] = None
-    cas_task_transition(db, task_id, task.status, target, **extra)
-    if target == "cancelled":
+    cas_task_transition(
+        db, task_id, task.status, target, actor=actor,
+        event_detail={"reason": "patch"}, **extra,
+    )
+    if target in TERMINAL_STATUSES:
         _cancel_task_runs(db, task_id)
     return get_task(db, task_id)
 
@@ -375,7 +466,9 @@ def _queue_task_run(db: Session, task: Task, channel: Channel, assignee: Agent |
 
 
 def cas_task_transition(
-    db: Session, task_id: int, from_status: str | Iterable[str], to_status: str, **values: object
+    db: Session, task_id: int, from_status: str | Iterable[str], to_status: str, *,
+    commit: bool = True, actor: str = "system", event_type: str = "status_changed",
+    event_detail: dict | None = None, **values: object
 ) -> Task:
     """Atomically update task status; zero rows means 404 or a 409 conflict."""
     statuses = (from_status,) if isinstance(from_status, str) else tuple(from_status)
@@ -390,7 +483,13 @@ def cas_task_transition(
         if task is None:
             raise NotFoundError(f"任务 {task_id} 不存在")
         raise ConflictError(f"任务状态并发冲突：当前 {task.status}，期望 {','.join(statuses)}")
-    db.commit()
+    _record_event(db, task_id, event_type, actor, {
+        "from": list(statuses), "to": to_status, **(event_detail or {}),
+    })
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return get_task(db, task_id)
 
 
@@ -423,6 +522,7 @@ def claim_task(db: Session, task_id: int, agent_id: int, lease_seconds: int = LE
     _cancel_queued_task_runs(
         db, task_id, "task_claimed_by_other", commit=False, exclude_agent_id=agent_id
     )
+    _record_event(db, task_id, "claimed", f"agent:{agent_id}", {"lease_seconds": lease_seconds})
     db.commit()
     return get_task(db, task_id), token
 
@@ -467,6 +567,10 @@ def expire_stale_leases(db: Session) -> int:
                 updated_at=utcnow(),
             )
         )
+        if result.rowcount:
+            _record_event(db, task_id, "status_changed", "system", {
+                "from": ["running"], "to": "failed", "reason": "lease_expired",
+            })
         expired += int(result.rowcount or 0)
     db.commit()
     return expired

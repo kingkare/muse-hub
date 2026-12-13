@@ -3,7 +3,7 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
@@ -23,6 +23,10 @@ class Task(IdMixin, CreatedAtMixin, Base):
         ),
         CheckConstraint("progress BETWEEN 0 AND 100", name="ck_tasks_progress"),
         Index("ix_tasks_channel_id_status", "channel_id", "status"),
+        Index(
+            "ux_tasks_idempotency", "channel_id", "created_by", "idempotency_key",
+            unique=True, sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
     )
 
     channel_id: Mapped[int] = mapped_column(
@@ -33,6 +37,9 @@ class Task(IdMixin, CreatedAtMixin, Base):
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     instruction: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    acceptance_criteria_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     required_tags_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     assignee_agent_id: Mapped[int | None] = mapped_column(
         ForeignKey("agents.id", ondelete="SET NULL"), index=True, nullable=True
@@ -51,6 +58,15 @@ class Task(IdMixin, CreatedAtMixin, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+    @property
+    def acceptance_criteria(self) -> list[str]:
+        """Decode acceptance_criteria_json for response DTOs."""
+        try:
+            value = json.loads(self.acceptance_criteria_json or "[]")
+        except (TypeError, ValueError):
+            return []
+        return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
     @property
     def required_tags(self) -> list[str]:

@@ -82,6 +82,18 @@ def _migrate_v2_columns(connection) -> None:
     _ensure_column(connection, "channel_members", "meta_session_id", "TEXT")
 
 
+def _migrate_task_contract_columns(connection) -> None:
+    """Add contract and idempotency columns to legacy task tables."""
+    _ensure_column(connection, "tasks", "expected_output", "TEXT")
+    _ensure_column(connection, "tasks", "acceptance_criteria_json", "TEXT NOT NULL DEFAULT '[]'")
+    _ensure_column(connection, "tasks", "idempotency_key", "VARCHAR(128)")
+    connection.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_idempotency "
+        "ON tasks (channel_id, created_by, idempotency_key) "
+        "WHERE idempotency_key IS NOT NULL"
+    ))
+
+
 def _migrate_messages_msg_type_check() -> None:
     """Rebuild legacy v1 messages table when ck_messages_msg_type lacks secret_receipt."""
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
@@ -166,5 +178,6 @@ def init_db() -> None:
             "key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at DATETIME NOT NULL)"
         ))
         _migrate_v2_columns(connection)
+        _migrate_task_contract_columns(connection)
         _create_v11_tables(connection)
     _migrate_messages_msg_type_check()

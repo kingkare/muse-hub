@@ -20,13 +20,13 @@
 
 `coordinator/queue.py:1811` 的 Task 把任务契约、依赖、执行者、租约、产物、预算和事件元数据放在同一个信封里。领取任务时返回的是完整执行上下文，而不是只返回一个 prompt。
 
-对 Muse Hub 的启示：我们的 `Task` 目前只有标题、指令、标签和状态；可以逐步补充 `expected_output`、`acceptance`、`role`、`budget`，让“派发”从发消息升级为可验收的契约。
+对 Muse Hub 的启示：我们的 `Task` 已在 1.1.14 从标题、指令、标签和状态扩展出 `expected_output` 与 `acceptance_criteria`，让“派发”从发消息升级为可验收的契约；`role`、`budget` 仍可作为后续扩展。
 
 ### 2.2 幂等键
 
 `queue.py:2176` 的 `add(...)` 支持 `idempotency_key`，并按 `created_by` 作用域去重。关键在于：先校验输入，再落库；坏输入不会消耗幂等键。这样网络重试、双击提交不会生成重复任务。
 
-这是当前最值得优先补的一层。Muse Hub 的 `POST /api/tasks` 还没有幂等键，前端重复点击或客户端超时重试可能产生重复任务。
+这是当前最值得优先补的一层。Muse Hub 的 `POST /api/tasks` 已在 1.1.14 增加可选 `idempotency_key`，按 `channel_id + created_by` 唯一；前端重复点击或客户端超时重试返回原任务，不再产生重复任务。
 
 ### 2.3 能力卡与独立身份
 
@@ -88,10 +88,10 @@ Muse Hub 已有 `AgentRunStep`，但它是 run 级步骤，不是 task 级事件
 
 | 优先级 | 能力 | 现状 | 建议 |
 | --- | --- | --- | --- |
-| P0 | 创建任务幂等键 | 无 | 增加可选 `idempotency_key`，按创建者作用域唯一；重复请求返回原任务 |
-| P1 | 任务契约 | 只有 title/instruction/tags | 增加 `expected_output`、`acceptance`、`role`、`budget` 字段并注入执行上下文 |
+| P0 | 创建任务幂等键 | 已落地（1.1.14） | 增加可选 `idempotency_key`，按创建者作用域唯一；重复请求返回原任务 |
+| P1 | 任务契约 | `expected_output` / `acceptance_criteria` 已落地（1.1.14），role/budget 待补 | 增加 `role`、`budget` 字段并注入执行上下文 |
 | P1 | 结果护栏 | 依赖 runner 自身校验 | 限制 result 大小、扫描敏感模式、明确 upstream 不可信 |
-| P2 | 任务事件 Trace | 只有 run steps | 增加 task 级 append-only 事件与查询接口 |
+| P2 | 任务事件 Trace | 已落地（1.1.14） | 增加 task 级 append-only 事件与查询接口 |
 | P2 | 产物引用 | 附件走消息 | 任务结果支持 `artifacts` 引用，避免大结果入库 |
 | P3 | 依赖 DAG | 无 | 先做单层 depends_on，再做拓扑领取 |
 | P3 | 能力注册卡 | 有 required_tags | 增加 worker 能力卡与并发上限，和现有 dispatch 评分合并 |

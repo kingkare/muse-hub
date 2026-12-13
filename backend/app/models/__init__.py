@@ -11,6 +11,7 @@ from app.models.routing import RoutingDecision
 from app.models.scheduled_job import ScheduledJob
 from app.models.settings import AppSetting
 from app.models.runs import AgentRun, AgentRunStep
+from app.models.task_events import TaskEvent
 from app.models.tasks import Task
 from app.models.users import User
 
@@ -29,6 +30,7 @@ __all__ = [
     "RoutingDecision",
     "ScheduledJob",
     "Task",
+    "TaskEvent",
     "User",
     "utcnow",
 ]
