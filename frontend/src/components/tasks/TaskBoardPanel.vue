@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Archive, Ban, ChevronDown, ChevronRight, Clock, Pause, Play, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { taskApi } from '@/api/endpoints'
-import ScheduledJobsSection from '@/components/ScheduledJobsSection.vue'
+import ScheduledJobsSection from '@/components/tasks/ScheduledJobsSection.vue'
 import TaskContractCard from './TaskContractCard.vue'
 import TaskEventTimeline from './TaskEventTimeline.vue'
 import type { AgentOut, ChannelOut, MuseNativeTaskOut, TaskOut } from '@/types/muse'

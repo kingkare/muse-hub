@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MessageSquare, Bot, Sparkles, ShieldCheck, LogOut } from 'lucide-vue-next'
-import type { NavSection } from '@/components/AppNavRail.vue'
+import type { NavSection } from '@/components/layout/AppNavRail.vue'
 
 defineProps<{
   activeNav: NavSection

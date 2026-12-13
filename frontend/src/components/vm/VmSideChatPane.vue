@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { Send, Square, Sparkles, RefreshCw } from 'lucide-vue-next'
-import MessageBubble from '@/components/MessageBubble.vue'
-import FeishuCard from '@/components/FeishuCard.vue'
-import YoloNoticePill from '@/components/YoloNoticePill.vue'
+import MessageBubble from '@/components/chat/MessageBubble.vue'
+import FeishuCard from '@/components/shared/FeishuCard.vue'
+import YoloNoticePill from '@/components/shared/YoloNoticePill.vue'
 import { channelApi, interactionApi, messageApi } from '@/api/endpoints'
 import { useWsStore, type WsChannelEvent } from '@/stores/ws'
 import { ApiError } from '@/api/client'

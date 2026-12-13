@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { Pin, Trash2, Sparkles, ChevronDown, ChevronRight, Layers, Pencil, RefreshCw, History, Check, X } from 'lucide-vue-next'
 import { channelApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
-import MemoryBurnBox from '@/components/MemoryBurnBox.vue'
+import MemoryBurnBox from '@/components/channels/MemoryBurnBox.vue'
 import type { AgentOut, ContextBundleOut, ContextItemOut } from '@/types/muse'
 
 const props = defineProps<{ channelId: number | null; contextBundle: ContextBundleOut | null; agents: AgentOut[] }>()

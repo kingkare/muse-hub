@@ -4,8 +4,8 @@ import { X, Globe, Trash2, Eye, Sparkles, Cpu, ChevronDown } from 'lucide-vue-ne
 import { agentApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
 import { ROLE_PRESETS, type RolePreset } from '@/constants/rolePresets'
-import HandshakePromptCard from '@/components/HandshakePromptCard.vue'
-import MuseDirectSessionSettings from '@/components/MuseDirectSessionSettings.vue'
+import HandshakePromptCard from '@/components/agents/HandshakePromptCard.vue'
+import MuseDirectSessionSettings from '@/components/agents/MuseDirectSessionSettings.vue'
 import type { AgentCreated, AgentOut, AgentTransport, ChannelOut } from '@/types/muse'
 
 const props = defineProps<{ open: boolean; editingAgent: AgentOut | null; latestHandshakedAgentId: number | null; activeChannelId?: number | null; channels: ChannelOut[] }>()

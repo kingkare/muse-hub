@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { X } from 'lucide-vue-next'
-import ChannelFilesPane from '@/components/ChannelFilesPane.vue'
-import ChannelMemoryPane from '@/components/ChannelMemoryPane.vue'
+import ChannelFilesPane from '@/components/channels/ChannelFilesPane.vue'
+import ChannelMemoryPane from '@/components/channels/ChannelMemoryPane.vue'
 import TaskBoardPanel from '@/components/tasks/TaskBoardPanel.vue'
 import type { AgentOut, ChannelOut, ContextBundleOut, MessageOut, MuseNativeTaskOut, TaskOut } from '@/types/muse'
 

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Clock3, Coins, Gauge, RefreshCw, Users, X, Zap } from 'lucide-vue-next'
 import { agentApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
-import AgentQuotaDetail from '@/components/AgentQuotaDetail.vue'
+import AgentQuotaDetail from '@/components/agents/AgentQuotaDetail.vue'
 import type { AgentMuseQuotaRowOut } from '@/types/muse'
 import {
   formatResetDate,

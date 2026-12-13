@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ShieldCheck, ArrowUpRight } from 'lucide-vue-next'
-import FeishuCard from '@/components/FeishuCard.vue'
+import FeishuCard from '@/components/shared/FeishuCard.vue'
 import type { ChannelOut, InteractionOut } from '@/types/muse'
 
 const props = defineProps<{ interactions: InteractionOut[]; channels: ChannelOut[] }>()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Monitor, Hand, Bot, RefreshCw, ExternalLink, X, ClipboardPaste, Power, MessageSquare } from 'lucide-vue-next'
-import VmSideChatPane from '@/components/VmSideChatPane.vue'
+import VmSideChatPane from '@/components/vm/VmSideChatPane.vue'
 import { vmScreenApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
 import type { AgentOut, VmScreenStatusOut } from '@/types/muse'
