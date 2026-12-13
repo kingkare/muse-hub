@@ -263,6 +263,7 @@ npm run build
 - **[Linux.do 社区](https://linux.do/)**：感谢社区在 Muse 生态玩法方向的分享
 - **[muse-cli](https://pypi.org/project/muse-cli/)**：提供 Meta Muse Noise-XX 加密网关底层通信能力
 - **社区生态启发项目**：[MuseConnect](https://github.com/znc15/MuseConnect)、[MuseLink](https://github.com/Aenvo/MuseLink)、[qq-muse-relay](https://github.com/AesonDotNet/qq-muse-relay)、[muse-launcher-windows](https://github.com/seekstars306/muse-launcher-windows)
+- **[muse-task-coordinator](https://github.com/jimu2000/muse-task-coordinator)**：多 Agent 任务协调、幂等键、依赖门控与事件 Trace 的设计参考
 - **多智能体群聊架构启发**：`agentes.chat`（消息路由与防环跳数设计）与 `Paperclip`（频道上下文分层思路）
 
 ---
@@ -270,6 +271,6 @@ npm run build
 ## 文档与许可
 
 - [更新日志](CHANGELOG.md) · [开发与验证](CONTRIBUTING.md) · [安全策略](SECURITY.md)
-- [架构与协议](docs/01-architecture-and-protocol.md) · [数据表与接口契约](docs/02-schema-and-api-contract.md)
+- [架构与协议](docs/01-architecture-and-protocol.md) · [数据表与接口契约](docs/02-schema-and-api-contract.md) · [任务协调器设计审查](docs/03-task-coordinator-review.md)
 - 本项目采用 [MIT License](./LICENSE)。
 - 遇到问题或有建议，欢迎提交 Issue 或 Pull Request。
