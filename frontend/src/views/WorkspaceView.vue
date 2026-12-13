@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useWsStore } from '@/stores/ws'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -20,6 +20,7 @@ import WorkspaceFilesModal from '@/components/vm/WorkspaceFilesModal.vue'
 import SettingsModal from '@/components/settings/SettingsModal.vue'
 import CreateChannelModal from '@/components/channels/CreateChannelModal.vue'
 import CreateTaskModal from '@/components/tasks/CreateTaskModal.vue'
+import CommandPalette from '@/components/layout/CommandPalette.vue'
 import SecretDispatchModal from '@/components/channels/SecretDispatchModal.vue'
 import type { AgentOut } from '@/types/muse'
 
@@ -61,6 +62,7 @@ const channelModalOpen = ref(false)
 const channelModalMode = ref<'create' | 'members'>('create')
 const taskModalOpen = ref(false)
 const secretModalOpen = ref(false)
+const commandPaletteOpen = ref(false); const focusTaskId = ref<number | null>(null)
 
 onMounted(async () => {
   if (auth.token) {
@@ -105,6 +107,12 @@ async function onChannelModalUpdated(msg: string, selectId?: number) {
   }
 }
 
+function openTaskFromPalette(taskId: number) {
+  activeNav.value = 'chat'; rightTab.value = 'tasks'; drawerOpen.value = true
+  focusTaskId.value = null
+  nextTick(() => { focusTaskId.value = taskId })
+}
+
 function onLogout() {
   store.teardownRealtime()
   auth.logout()
@@ -128,6 +136,7 @@ function onLogout() {
       @open-context="drawerOpen = true; rightTab = 'ctx'"
       @toggle-mute="actions.onToggleMute"
       @open-settings="settingsOpen = true"
+      @open-command-palette="commandPaletteOpen = true"
       @logout="onLogout"
     />
 
@@ -194,6 +203,7 @@ function onLogout() {
           :channels="store.channels"
           :messages="store.messages"
           :context-bundle="store.contextBundle"
+          :focus-task-id="focusTaskId"
           @close="drawerOpen = false"
           @change-tab="rightTab = $event"
           @pin-context="actions.onPinContext"
@@ -248,6 +258,7 @@ function onLogout() {
       :agent-count="store.agents.length"
       :ws-connected="ws.connected"
       @select-nav="activeNav = $event; mobileNavOpen = false"
+      @open-command-palette="commandPaletteOpen = true"
       @logout="onLogout"
     />
 
@@ -259,6 +270,26 @@ function onLogout() {
     <SettingsModal :open="settingsOpen" @close="settingsOpen = false" @toast="store.pushToast($event.text, $event.tone)" />
     <CreateChannelModal :open="channelModalOpen" :mode="channelModalMode" :channel="store.activeChannel" :agents="store.agents" @close="channelModalOpen = false" @updated="onChannelModalUpdated" />
     <CreateTaskModal :open="taskModalOpen" :channel="store.activeChannel" :agents="store.agents" @close="taskModalOpen = false" @created="store.pushToast($event, 'success'); store.activeChannelId && store.loadActiveChannelData(store.activeChannelId)" />
+
+    <CommandPalette
+      :open="commandPaletteOpen"
+      :channels="store.channels"
+      :agents="store.agents"
+      :tasks="store.tasks"
+      :active-channel-id="store.activeChannelId"
+      @request-open="commandPaletteOpen = true"
+      @close="commandPaletteOpen = false"
+      @select-channel="jumpChannelAndSwitch"
+      @open-dm="openDmAndSwitch"
+      @open-task="openTaskFromPalette"
+      @create-task="taskModalOpen = true"
+      @create-channel="channelModalMode = 'create'; channelModalOpen = true"
+      @add-agent="openCreateAgent"
+      @open-settings="settingsOpen = true"
+      @open-tasks="activeNav = 'chat'; rightTab = 'tasks'; drawerOpen = true"
+      @open-vm="openActiveChannelVm"
+      @set-nav="activeNav = $event"
+    />
 
     <div class="fixed top-4 left-1/2 -translate-x-1/2 z-50 space-y-2 pointer-events-none">
       <div v-for="t in store.toasts" :key="t.id" class="px-4 py-2 rounded-lg text-white text-xs shadow-lg" :class="t.tone === 'error' ? 'bg-[#F54A45]' : t.tone === 'success' ? 'bg-[#2EA121]' : 'bg-[#1F2329]'">

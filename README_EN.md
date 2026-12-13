@@ -27,6 +27,7 @@ Sign in, open "Agents → Add Muse", and log in to a Meta account through the bu
 - Three-tier channel memory (pinned rules, structured summary, sliding window) that can be burned into each VM's `MEMORY.md` without touching private notes.
 - Attachments in both directions: images, video, audio, PDF, Office files and archives, with inline players; oversized VM files fall back to a direct download card.
 - Burn-after-reading credential cards: passwords and verification codes are delivered once and never stored in the database, logs or exports.
+- Global command palette (`Ctrl/Cmd+K`) to search channels, agents and tasks, or jump straight to creating a task/channel, adding a Muse account, the task board, the current channel VM, role templates, approvals and settings; task hits open the board with the detail expanded.
 - Task contracts with expected output and acceptance criteria, channel-scoped idempotent task creation, and an append-only task event timeline with actor attribution.
 - Scheduled jobs, approval cards with optional PIN, an OpenAI-compatible `/v1` gateway, MCP and HTTP bridge access for external bots.
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Archive, Ban, ChevronDown, ChevronRight, Clock, Pause, Play, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { taskApi } from '@/api/endpoints'
 import ScheduledJobsSection from '@/components/tasks/ScheduledJobsSection.vue'
@@ -14,6 +14,7 @@ const props = defineProps<{
   museNativeLoading: boolean
   agents: AgentOut[]
   channels: ChannelOut[]
+  focusTaskId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +33,9 @@ onUnmounted(() => { if (clockTimer !== null) window.clearInterval(clockTimer) })
 
 const expandedTaskId = ref<number | null>(null)
 const taskDetails = ref<Record<number, TaskOut>>({})
+watch(() => props.focusTaskId, (taskId) => {
+  if (taskId && taskId !== expandedTaskId.value) toggleTask(taskId)
+}, { immediate: true })
 const showArchivedNative = ref(false)
 const showArchivedHub = ref(false)
 

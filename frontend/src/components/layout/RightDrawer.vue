@@ -8,7 +8,7 @@ import type { AgentOut, ChannelOut, ContextBundleOut, MessageOut, MuseNativeTask
 
 const props = defineProps<{
   open: boolean; activeTab: 'tasks' | 'ctx' | 'files'; channelId: number | null; tasks: TaskOut[]; museNativeTasks: MuseNativeTaskOut[];
-  museNativeLoading: boolean; agents: AgentOut[]; channels: ChannelOut[]; messages: MessageOut[]; contextBundle: ContextBundleOut | null
+  museNativeLoading: boolean; agents: AgentOut[]; channels: ChannelOut[]; messages: MessageOut[]; contextBundle: ContextBundleOut | null; focusTaskId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -56,6 +56,7 @@ const memoryCount = computed(() => (props.contextBundle?.tier1 || []).filter((i)
       :muse-native-loading="museNativeLoading"
       :agents="agents"
       :channels="channels"
+      :focus-task-id="focusTaskId"
       @toast="emit('toast', $event)"
       @cancel-task="emit('cancelTask', $event)"
       @reassign-task="emit('reassignTask', $event)"

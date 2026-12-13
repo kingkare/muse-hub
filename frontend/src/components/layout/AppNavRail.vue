@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MessageSquare, Bot, Sparkles, ShieldCheck, ListTodo, BookOpen, VolumeX, Volume2, Settings, LogOut } from 'lucide-vue-next'
+import { MessageSquare, Bot, Sparkles, ShieldCheck, ListTodo, BookOpen, VolumeX, Volume2, Settings, LogOut, Search } from 'lucide-vue-next'
 
 export type NavSection = 'chat' | 'agents' | 'roles' | 'approvals'
 
@@ -21,6 +21,7 @@ defineEmits<{
   (e: 'openContext'): void
   (e: 'toggleMute'): void
   (e: 'openSettings'): void
+  (e: 'openCommandPalette'): void
   (e: 'logout'): void
 }>()
 </script>
@@ -34,6 +35,10 @@ defineEmits<{
         </div>
         <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-[#1B2336]" :class="wsConnected ? 'bg-[#34C724]' : 'bg-[#FF8800]'" />
       </div>
+
+      <button class="w-9 h-9 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center transition" title="全局命令面板 (Ctrl/⌘ K)" @click="$emit('openCommandPalette')">
+        <Search class="w-4 h-4" />
+      </button>
 
       <nav class="flex flex-col items-center gap-1.5 w-full px-1.5 mt-1">
         <button

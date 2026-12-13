@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MessageSquare, Bot, Sparkles, ShieldCheck, LogOut } from 'lucide-vue-next'
+import { MessageSquare, Bot, Sparkles, ShieldCheck, LogOut, Search } from 'lucide-vue-next'
 import type { NavSection } from '@/components/layout/AppNavRail.vue'
 
 defineProps<{
@@ -12,13 +12,14 @@ defineProps<{
 
 defineEmits<{
   (e: 'selectNav', section: NavSection): void
+  (e: 'openCommandPalette'): void
   (e: 'logout'): void
 }>()
 </script>
 
 <template>
   <nav class="md:hidden shrink-0 bg-white border-t border-[#DEE0E3] safe-bottom select-none z-20">
-    <div class="grid grid-cols-5 h-[54px] text-[11px] text-[#646A73]">
+    <div class="grid grid-cols-6 h-[54px] text-[11px] text-[#646A73]">
       <button
         class="relative flex flex-col items-center justify-center gap-0.5 transition"
         :class="activeNav === 'chat' ? 'text-[#3370FF] font-semibold' : ''"
@@ -68,6 +69,11 @@ defineEmits<{
           </span>
         </div>
         <span>审批</span>
+      </button>
+
+      <button class="flex flex-col items-center justify-center gap-0.5 transition" @click="$emit('openCommandPalette')">
+        <Search class="w-[19px] h-[19px]" />
+        <span>搜索</span>
       </button>
 
       <button class="flex flex-col items-center justify-center gap-0.5 text-[#8F959E] active:text-[#F54A45] transition" @click="$emit('logout')">
