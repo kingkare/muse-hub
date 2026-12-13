@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Muse Hub"
-    app_version: str = "1.1.15"
+    app_version: str = "1.1.16"
     environment: str = "development"
     debug: bool = False
     log_level: str = "INFO"

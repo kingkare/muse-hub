@@ -14,6 +14,7 @@ const props = defineProps<{
   agent: AgentOut
   isUserControl: boolean
   ownerName: string
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -140,8 +141,8 @@ watch(() => props.agent.id, (id) => { if (id) loadDm(id) }, { immediate: true })
 </script>
 
 <template>
-  <aside class="w-full lg:w-[360px] shrink-0 bg-[#FAFAFB] border-l border-[#DEE0E3] flex flex-col min-h-0 h-full">
-    <div class="px-3.5 py-2.5 bg-white border-b border-[#EBEDF0] flex items-center justify-between gap-2 shrink-0 text-xs">
+  <aside class="w-full lg:w-[360px] shrink-0 bg-[#FAFAFB] border-l-0 lg:border-l border-[#DEE0E3] flex flex-col min-h-0 h-full">
+    <div v-if="!compact" class="px-3.5 py-2.5 bg-white border-b border-[#EBEDF0] flex items-center justify-between gap-2 shrink-0 text-xs">
       <div class="flex items-center gap-1.5 min-w-0">
         <Sparkles class="w-3.5 h-3.5 text-[#3370FF] shrink-0" />
         <span class="font-semibold text-[#1F2329] truncate">本服 1v1 实时指挥 · @{{ agent.handle }}</span>
@@ -155,7 +156,7 @@ watch(() => props.agent.id, (id) => { if (id) loadDm(id) }, { immediate: true })
       <div v-if="loading && messages.length === 0" class="py-10 text-center text-xs text-[#8F959E]">加载 1v1 对话中...</div>
       <div v-else-if="messages.length === 0" class="py-10 text-center text-xs text-[#8F959E] space-y-1">
         <p class="font-medium text-[#646A73]">可直接向 @{{ agent.handle }} 下达远程指令</p>
-        <p class="text-[11px]">发完指令，左侧虚拟机浏览器会实时执行</p>
+        <p class="text-[11px]">发完指令，VM 浏览器会实时执行</p>
       </div>
 
       <template v-for="msg in messages" :key="msg.id">
@@ -195,7 +196,7 @@ watch(() => props.agent.id, (id) => { if (id) loadDm(id) }, { immediate: true })
         <textarea
           v-model="draft"
           rows="2"
-          :placeholder="`指挥 @${agent.handle} 操作左侧浏览器（Enter 发送）...`"
+          :placeholder="`指挥 @${agent.handle} 操作 VM 浏览器（Enter 发送）...`"
           class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#D0D7E5] bg-[#F8FAFF] focus:bg-white focus:outline-none focus:border-[#3370FF] resize-none text-[16px] sm:text-xs leading-relaxed"
           @keydown.enter.exact.prevent="sendCommand"
         />

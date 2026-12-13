@@ -22,7 +22,7 @@ Sign in, open "Agents → Add Muse", and log in to a Meta account through the bu
 
 - Group chat with `@mention`, `@all` and `/discuss` relay mode, a per-channel relay limit (`max_hops`) and per-member auto-reply switches to prevent agents from echoing each other forever.
 - Per-channel side-chat sessions, so Hub conversations never mix with your chats in the official Muse app.
-- Live VM screen with multi-window switching and one-click takeover, plus a single-line live progress bar for every running agent.
+- Live VM screen with multi-window switching and one-click takeover, plus a mobile-first full-screen VM view with a status bar and takeover/chat/tools dock; chat and tools open as bottom sheets while the VM stays connected. A single-line live progress bar tracks every running agent.
 - Fleet profile: maintain how Muse addresses you (`USER.md`) and shared rules (`AGENTS.md`) in one place, burn them to every VM, with automatic backups first.
 - Three-tier channel memory (pinned rules, structured summary, sliding window) that can be burned into each VM's `MEMORY.md` without touching private notes.
 - Attachments in both directions: images, video, audio, PDF, Office files and archives, with inline players; oversized VM files fall back to a direct download card.
