@@ -247,7 +247,7 @@ def test_startup_bootstraps_admin_and_general_channel(client):
         assert general is not None and general.name == "#general"
 
 
-def test_all_eleven_tables_are_registered():
+def test_all_base_tables_are_registered():
     expected = {
         "users",
         "agents",
@@ -260,6 +260,7 @@ def test_all_eleven_tables_are_registered():
         "context_items",
         "routing_decisions",
         "interaction_requests",
+        "invite_codes",
     }
     assert set(Base.metadata.tables) == expected
 

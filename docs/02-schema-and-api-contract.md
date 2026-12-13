@@ -16,6 +16,7 @@
 | `agent_run_steps` | `id`, `run_id`, `step_no`, `kind(context\|progress\|tool_call\|message\|error)`, `detail_json`, `created_at` | `INDEX(run_id, step_no)` |
 | `context_items` | `id`, `channel_id`, `thread_id`, `agent_id`, `kind(thread_summary\|decision\|fact\|open_question)`, `content`, `trust(high\|low)`, `source_message_ids_json`, `superseded_by`, `pinned(bool)`, `created_at` | `INDEX(channel_id, superseded_by)` |
 | `routing_decisions` | `id`, `channel_id`, `message_id`, `strategy`, `candidates_json`, `selected_agent_ids_json`, `reason`, `created_at` | `message_id` UNIQUE |
+| `invite_codes` | `id`, `code`, `note`, `role(admin\|member)`, `max_uses(1-100)`, `used_count`, `expires_at`, `last_used_at`, `disabled(bool)`, `created_by`, `created_at` | `code` UNIQUE；`created_by` ON DELETE SET NULL |
 | `interaction_requests` | `id`, `channel_id`, `message_id`, `task_id`, `agent_id`, `kind(approval\|external_action\|muse_native_approval)`, `external_approval_id`, `choices_json`, `title`, `description`, `action_url`, `status(pending\|approved\|rejected\|continued\|expired)`, `decision_choice`, `decision_note`, `expires_at`, `resolved_by`, `resolved_at`, `notified_at`, `created_at` | `INDEX(agent_id, status)`；`UNIQUE(agent_id, external_approval_id)` 防重复同步 |
 
 ## 2. REST API 契约
@@ -27,7 +28,11 @@
 ### 2.1 健康与认证
 - `GET /api/health` → `{"data": {"status": "ok", "version": "0.1.0"}}`（免鉴权）
 - `POST /api/auth/login` body `{username, password}` → `{access_token, user}`
+- `POST /api/auth/register` body `{username, password, invite_code}` → 201 `{access_token, user}`；邀请码一次性原子消费，注册成功即创建 `admin` 账号
 - `GET /api/auth/me` → `{id, username, role}`
+- `GET /api/invite-codes?page=1&page_size=20` → 管理员分页查看邀请码及 `status(active\|used\|expired\|disabled)`
+- `POST /api/invite-codes` body `{max_uses?, expires_in_days?, note?}` → 生成邀请码（仅管理员）
+- `PATCH /api/invite-codes/{id}` body `{disabled?, note?}` → 停用、启用或备注邀请码
 
 ### 2.2 智能体管理（管理端）
 - `GET /api/agents` → 分页列表（含实时 `status`, `handshaked_at`, `current_step`, `progress`, `last_heartbeat_at`）

@@ -14,8 +14,8 @@ from app.core.config import BACKEND_DIR, settings
 from app.core.db import SessionLocal, init_db
 from app.core.exceptions import register_exception_handlers
 from app.routes import (
-    agent_bridge, agents, auth, channels, cloud_login, context, health, interactions, mcp, media, messages,
-    openai_compat, role_presets, scheduled_jobs, settings as settings_routes, tasks, vm_screen, ws,
+    agent_bridge, agents, auth, channels, cloud_login, context, health, interactions, invite_codes, mcp, media,
+    messages, openai_compat, role_presets, scheduled_jobs, settings as settings_routes, tasks, vm_screen, ws,
 )
 from app.services import cloud_login_service, hosted_runner, muse_direct_runner, scheduler_service, task_service
 from app.services.bootstrap import bootstrap_defaults, recover_orphaned_runs
@@ -124,6 +124,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health.router)
     application.include_router(auth.router)
+    application.include_router(invite_codes.router)
     application.include_router(agents.router)
     application.include_router(agents.download_router)
     application.include_router(channels.router)

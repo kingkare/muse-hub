@@ -3,8 +3,11 @@ import { ref } from 'vue'
 import { Lock, User, ArrowRight } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError } from '@/api/client'
+import RegisterForm from '@/components/auth/RegisterForm.vue'
 
 const auth = useAuthStore()
+const inviteFromUrl = new URLSearchParams(window.location.search).get('invite')?.trim() || ''
+const mode = ref<'login' | 'register'>(inviteFromUrl ? 'register' : 'login')
 const username = ref('admin')
 const password = ref('')
 const loading = ref(false)
@@ -28,7 +31,12 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F5F6F7] flex items-center justify-center p-4">
+  <RegisterForm
+    v-if="mode === 'register'"
+    :initial-code="inviteFromUrl"
+    @back="mode = 'login'"
+  />
+  <div v-else class="min-h-screen bg-[#F5F6F7] flex items-center justify-center p-4">
     <div class="w-full max-w-[400px] bg-white rounded-2xl border border-[#DEE0E3] shadow-sm p-8 space-y-6">
       <div class="space-y-2 text-center">
         <div class="w-12 h-12 mx-auto rounded-xl bg-[#3370FF] text-white font-bold text-xl flex items-center justify-center shadow-sm">
@@ -80,6 +88,13 @@ async function onSubmit() {
           <ArrowRight class="w-4 h-4" />
         </button>
       </form>
+
+      <div class="text-center text-xs text-[#8F959E]">
+        收到邀请？
+        <button type="button" class="text-[#3370FF] hover:underline" @click="mode = 'register'">
+          使用邀请码注册
+        </button>
+      </div>
     </div>
   </div>
 </template>

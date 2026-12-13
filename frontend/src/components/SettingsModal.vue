@@ -4,6 +4,7 @@ import { Settings, Bell, KeyRound, Send, Save, X, Wifi, Terminal, Copy } from 'l
 import { authApi, settingsApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
 import type { NotificationSettingsOut } from '@/types/muse'
+import InviteCodeSection from './InviteCodeSection.vue'
 
 const EVENT_OPTIONS = [
   { key: 'approval', label: '触发人工审批时' },
@@ -230,6 +231,8 @@ watch(() => props.open, (v) => { if (v) loadSettings() })
             </button>
           </div>
         </section>
+
+        <InviteCodeSection @toast="emit('toast', $event)" />
 
         <form class="p-4 rounded-xl border border-[#E4E7EE] bg-[#FAFAFB] space-y-2.5" @submit.prevent="changePassword">
           <div class="flex items-center gap-1.5 font-semibold text-[13px] text-[#1F2329]">

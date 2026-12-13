@@ -34,6 +34,11 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
+  register: (username: string, password: string, inviteCode: string) =>
+    apiRequest<LoginData>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, invite_code: inviteCode }),
+    }),
   me: () => apiRequest<UserOut>('/api/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
     apiRequest<{ changed: boolean }>('/api/auth/change-password', {
@@ -369,3 +374,5 @@ export const settingsApi = {
       body: JSON.stringify(proxyUrl !== undefined ? { proxy_url: proxyUrl } : {}),
     }),
 }
+
+export { inviteCodeApi } from './invite-codes'

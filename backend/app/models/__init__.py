@@ -4,6 +4,7 @@ from app.models.agents import Agent
 from app.models.base import Base, utcnow
 from app.models.channels import Channel, ChannelMember
 from app.models.context import ContextItem
+from app.models.invite import InviteCode
 from app.models.interactions import InteractionRequest
 from app.models.messages import Message
 from app.models.role_preset import RolePreset
@@ -24,6 +25,7 @@ __all__ = [
     "ChannelMember",
     "ContextItem",
     "InteractionRequest",
+    "InviteCode",
     "Message",
     "RolePreset",
     "RoutingDecision",
