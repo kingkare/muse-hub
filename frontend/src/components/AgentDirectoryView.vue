@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Plus, MessageCircle, Globe, Settings2, Sparkles, Monitor, Brain, Settings, HeartPulse, Users, Gauge } from 'lucide-vue-next'
+import { Plus, MessageCircle, Globe, Settings2, Sparkles, Monitor, Brain, Settings, HeartPulse, Users, Gauge, Gift } from 'lucide-vue-next'
 import { agentApi } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
 import FleetProfileModal from '@/components/FleetProfileModal.vue'
 import AgentQuotaInline from '@/components/AgentQuotaInline.vue'
 import AgentQuotaCenter from '@/components/AgentQuotaCenter.vue'
+import AgentInviteCenter from '@/components/AgentInviteCenter.vue'
 import type { AgentHealthResultOut, AgentOut } from '@/types/muse'
 
 defineProps<{ agents: AgentOut[]; onlineCount: number }>()
@@ -26,6 +27,7 @@ const checkingHealth = ref(false)
 const fleetProfileOpen = ref(false)
 const quotaCenterOpen = ref(false)
 const quotaCenterAgentId = ref<number | null>(null)
+const inviteCenterOpen = ref(false)
 const healthMap = ref<Record<number, AgentHealthResultOut>>({})
 
 function openQuotaCenter(agentId?: number) {
@@ -78,6 +80,9 @@ function avatarColor(seed: number): string {
         </button>
         <button title="查看全部 Muse 账号的官方额度与用量" class="px-2.5 py-1.5 rounded-lg border border-[#DCE5FA] bg-[#F5F8FF] text-[#3370FF] hover:bg-[#EBF2FF] text-xs font-medium inline-flex items-center gap-1" @click="openQuotaCenter()">
           <Gauge class="w-3.5 h-3.5" />额度总览
+        </button>
+        <button title="查看全部 Muse 账号的原生邀请码" class="px-2.5 py-1.5 rounded-lg border border-[#C7E7D1] bg-[#F4FBF5] text-[#237804] hover:bg-[#E8F8E5] text-xs font-medium inline-flex items-center gap-1" @click="inviteCenterOpen = true">
+          <Gift class="w-3.5 h-3.5" />邀请码
         </button>
         <button title="统一设置全军团主人称呼 (USER.md) 与公共守则 (AGENTS.md)" class="px-2.5 py-1.5 rounded-lg border border-[#FFD591] bg-[#FFF7E6] text-[#AD4E00] hover:bg-[#FFE7BA] text-xs font-medium inline-flex items-center gap-1" @click="fleetProfileOpen = true">
           <Users class="w-3.5 h-3.5" />全军团档案
@@ -155,5 +160,6 @@ function avatarColor(seed: number): string {
 
     <FleetProfileModal :open="fleetProfileOpen" :agents="agents" @close="fleetProfileOpen = false" @toast="emit('toast', $event)" />
     <AgentQuotaCenter :open="quotaCenterOpen" :initial-agent-id="quotaCenterAgentId" @close="quotaCenterOpen = false" />
+    <AgentInviteCenter :open="inviteCenterOpen" @close="inviteCenterOpen = false" />
   </main>
 </template>

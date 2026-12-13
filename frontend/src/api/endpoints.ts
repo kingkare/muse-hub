@@ -2,6 +2,8 @@ import { apiRequest, getStoredToken } from './client'
 import type {
   AgentCreated,
   AgentHealthResultOut,
+  AgentMuseInviteOut,
+  AgentMuseInviteRowOut,
   AgentMuseQuotaOut,
   AgentMuseQuotaRowOut,
   AgentOut,
@@ -33,11 +35,6 @@ export const authApi = {
     apiRequest<LoginData>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
-    }),
-  register: (username: string, password: string, inviteCode: string) =>
-    apiRequest<LoginData>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ username, password, invite_code: inviteCode }),
     }),
   me: () => apiRequest<UserOut>('/api/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
@@ -80,6 +77,12 @@ export const agentApi = {
     apiRequest<AgentMuseQuotaOut>(`/api/agents/${id}/muse-quota`),
   listMuseQuotas: () =>
     apiRequest<AgentMuseQuotaRowOut[]>('/api/agents/muse-quotas'),
+  getMuseInvite: (id: number) =>
+    apiRequest<AgentMuseInviteOut>(`/api/agents/${id}/muse-invite`),
+  generateMuseInvite: (id: number) =>
+    apiRequest<AgentMuseInviteOut>(`/api/agents/${id}/muse-invite/generate`, { method: 'POST' }),
+  listMuseInvites: () =>
+    apiRequest<AgentMuseInviteRowOut[]>('/api/agents/muse-invites'),
   listMetaSessions: (id: number) =>
     apiRequest<{ agent_id: number; sessions: MetaSessionItem[] }>(`/api/agents/${id}/meta-sessions`),
 }
@@ -374,5 +377,3 @@ export const settingsApi = {
       body: JSON.stringify(proxyUrl !== undefined ? { proxy_url: proxyUrl } : {}),
     }),
 }
-
-export { inviteCodeApi } from './invite-codes'

@@ -33,21 +33,12 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  function applySession(data: { access_token: string; user: UserOut }) {
+  async function login(username: string, password: string) {
+    const data = await authApi.login(username, password)
     token.value = data.access_token
     user.value = data.user
     setStoredToken(data.access_token)
   }
 
-  async function login(username: string, password: string) {
-    const data = await authApi.login(username, password)
-    applySession(data)
-  }
-
-  async function register(username: string, password: string, inviteCode: string) {
-    const data = await authApi.register(username, password, inviteCode)
-    applySession(data)
-  }
-
-  return { token, user, initialized, restore, login, register, logout }
+  return { token, user, initialized, restore, login, logout }
 })

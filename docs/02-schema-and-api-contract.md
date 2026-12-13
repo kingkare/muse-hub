@@ -16,7 +16,6 @@
 | `agent_run_steps` | `id`, `run_id`, `step_no`, `kind(context\|progress\|tool_call\|message\|error)`, `detail_json`, `created_at` | `INDEX(run_id, step_no)` |
 | `context_items` | `id`, `channel_id`, `thread_id`, `agent_id`, `kind(thread_summary\|decision\|fact\|open_question)`, `content`, `trust(high\|low)`, `source_message_ids_json`, `superseded_by`, `pinned(bool)`, `created_at` | `INDEX(channel_id, superseded_by)` |
 | `routing_decisions` | `id`, `channel_id`, `message_id`, `strategy`, `candidates_json`, `selected_agent_ids_json`, `reason`, `created_at` | `message_id` UNIQUE |
-| `invite_codes` | `id`, `code`, `note`, `role(admin\|member)`, `max_uses(1-100)`, `used_count`, `expires_at`, `last_used_at`, `disabled(bool)`, `created_by`, `created_at` | `code` UNIQUE；`created_by` ON DELETE SET NULL |
 | `interaction_requests` | `id`, `channel_id`, `message_id`, `task_id`, `agent_id`, `kind(approval\|external_action\|muse_native_approval)`, `external_approval_id`, `choices_json`, `title`, `description`, `action_url`, `status(pending\|approved\|rejected\|continued\|expired)`, `decision_choice`, `decision_note`, `expires_at`, `resolved_by`, `resolved_at`, `notified_at`, `created_at` | `INDEX(agent_id, status)`；`UNIQUE(agent_id, external_approval_id)` 防重复同步 |
 
 ## 2. REST API 契约
@@ -28,11 +27,7 @@
 ### 2.1 健康与认证
 - `GET /api/health` → `{"data": {"status": "ok", "version": "0.1.0"}}`（免鉴权）
 - `POST /api/auth/login` body `{username, password}` → `{access_token, user}`
-- `POST /api/auth/register` body `{username, password, invite_code}` → 201 `{access_token, user}`；邀请码一次性原子消费，注册成功即创建 `admin` 账号
 - `GET /api/auth/me` → `{id, username, role}`
-- `GET /api/invite-codes?page=1&page_size=20` → 管理员分页查看邀请码及 `status(active\|used\|expired\|disabled)`
-- `POST /api/invite-codes` body `{max_uses?, expires_in_days?, note?}` → 生成邀请码（仅管理员）
-- `PATCH /api/invite-codes/{id}` body `{disabled?, note?}` → 停用、启用或备注邀请码
 
 ### 2.2 智能体管理（管理端）
 - `GET /api/agents` → 分页列表（含实时 `status`, `handshaked_at`, `current_step`, `progress`, `last_heartbeat_at`）
@@ -42,6 +37,8 @@
 - `DELETE /api/agents/{id}` → 删除智能体
 - `GET /api/agents/{id}/muse-quota` → 读取该 Muse 直连账号的官方套餐、周用量、重置时间与额外词元余额（仅 `transport=muse_direct` 且已保存 Cookie 时可用）
 - `GET /api/agents/muse-quotas` → 批量读取全部已登录 Muse 直连账号的额度快照；单个账号读取失败时以 `ok=false` 与 `error_code`（`cookie_expired` / `upstream_error`）隔离，供「额度中心」汇总、排序与详情展示
+- `GET /api/agents/muse-invites` → 批量读取全部直连账号的 Muse 原生邀请码、邀请链接、已用/剩余次数与分享文案；单账号失败同样以 `ok=false` 与 `error_code` 隔离
+- `GET /api/agents/{id}/muse-invite` → 读取指定账号的 Muse 原生邀请码；`POST /api/agents/{id}/muse-invite/generate` → 请求 Muse 生成或刷新该账号的邀请码（无请求体）
 
 ### 2.3 频道、成员、私聊与消息（管理端）
 - `GET /api/channels?channel_type=group|dm` / `POST /api/channels` / `PATCH /api/channels/{id}`（含 `is_muted`、`max_hops`）

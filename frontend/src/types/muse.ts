@@ -385,6 +385,39 @@ export interface AgentMuseQuotaRowOut {
   quota: AgentMuseQuotaOut | null
 }
 
+export interface AgentMuseInviteRewardOut {
+  title: string | null
+  body: string | null
+}
+
+export interface AgentMuseInviteOut {
+  agent_id: number
+  invite_state: string | null
+  code: string | null
+  invite_link: string | null
+  max_uses: number | null
+  use_count: number | null
+  uses_remaining: number | null
+  share_text: string | null
+  story_share_text: string | null
+  can_share_to_story: boolean
+  has_redeemed_invite_code: boolean
+  title: string | null
+  subtitle: string | null
+  reward: AgentMuseInviteRewardOut | null
+}
+
+export interface AgentMuseInviteRowOut {
+  agent_id: number
+  handle: string
+  display_name: string
+  ok: boolean
+  error_code: string | null
+  invite: AgentMuseInviteOut | null
+}
+
+
+
 export interface AgentHealthResultOut {
   agent_id: number
   handle: string
@@ -415,5 +448,3 @@ export interface RolePresetOut {
   prompt: string
   created_at: string
 }
-
-export * from './invite'

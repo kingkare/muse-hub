@@ -19,6 +19,8 @@ from app.schemas.agent import (
     AgentCreated,
     AgentHealthCheckRequest,
     AgentMuseCredentials,
+    AgentMuseInvite,
+    AgentMuseInviteRow,
     AgentMuseQuota,
     AgentMuseQuotaRow,
     AgentOut,
@@ -129,6 +131,24 @@ def list_meta_sessions(agent_id: int, db: Session = Depends(get_db)) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise AppError(f"拉取官方会话列表失败：{exc}") from exc
     return {"data": {"agent_id": agent.id, "sessions": sessions}}
+
+
+@router.get("/muse-invites", response_model=Data[list[AgentMuseInviteRow]])
+def list_muse_invites(db: Session = Depends(get_db)) -> dict:
+    """Return every direct account's native Muse invite, including failures."""
+    return {"data": [AgentMuseInviteRow(**row) for row in agent_service.get_muse_invites(db)]}
+
+
+@router.get("/{agent_id}/muse-invite", response_model=Data[AgentMuseInvite])
+def get_muse_invite(agent_id: int, db: Session = Depends(get_db)) -> dict:
+    """Return one direct account's native Muse invite code and share copy."""
+    return {"data": AgentMuseInvite(**agent_service.get_muse_invite(db, agent_id))}
+
+
+@router.post("/{agent_id}/muse-invite/generate", response_model=Data[AgentMuseInvite])
+def generate_muse_invite(agent_id: int, db: Session = Depends(get_db)) -> dict:
+    """Ask Muse to issue this account's native invite link and code."""
+    return {"data": AgentMuseInvite(**agent_service.get_muse_invite(db, agent_id, generate=True))}
 
 
 @router.get("/{agent_id}/muse-quota", response_model=Data[AgentMuseQuota])

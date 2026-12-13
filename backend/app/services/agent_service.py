@@ -236,6 +236,46 @@ def get_muse_quotas(db: Session) -> list[dict]:
     return rows
 
 
+def get_muse_invite(db: Session, agent_id: int, generate: bool = False) -> dict:
+    """Read one direct Muse account's native invite, optionally generating it."""
+    from app.services import muse_direct_client
+
+    agent = get_agent(db, agent_id)
+    if agent.transport != "muse_direct" or not agent.muse_cookie_enc:
+        raise ConflictError("仅支持已登录的 Muse 直连 Agent")
+    try:
+        invite = muse_direct_client.fetch_invite(agent, generate=generate)
+    except muse_direct_client.MuseAuthError as exc:
+        raise UnauthorizedError("Muse Cookie 已失效，请更新后重试") from exc
+    except muse_direct_client.MuseDirectError as exc:
+        raise AppError(f"读取 Muse 邀请码失败：{exc}") from exc
+    return {"agent_id": agent.id, **invite}
+
+
+def get_muse_invites(db: Session) -> list[dict]:
+    """Read every direct Muse account's invite, keeping failures per account."""
+    agents = db.scalars(
+        select(Agent).where(Agent.transport == "muse_direct", Agent.muse_cookie_enc.isnot(None)).order_by(Agent.id)
+    ).all()
+    rows: list[dict] = []
+    for agent in agents:
+        base = {"agent_id": agent.id, "handle": agent.handle, "display_name": agent.display_name}
+        try:
+            invite = get_muse_invite(db, agent.id)
+            rows.append({**base, "ok": True, "error_code": None, "invite": invite})
+        except UnauthorizedError:
+            rows.append({**base, "ok": False, "error_code": "cookie_expired", "invite": None})
+        except (AppError, ConflictError):
+            rows.append({**base, "ok": False, "error_code": "upstream_error", "invite": None})
+        except Exception:  # noqa: BLE001 - one bad account must not hide the rest
+            logger.exception("unexpected invite failure for agent %s", agent.id)
+            db.rollback()
+            rows.append({**base, "ok": False, "error_code": "upstream_error", "invite": None})
+    return rows
+
+
+
+
 def delete_agent(db: Session, agent_id: int) -> None:
     """Delete an agent and let FK cascades clean its memberships and runs."""
     agent = get_agent(db, agent_id)

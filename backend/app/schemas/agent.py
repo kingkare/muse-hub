@@ -130,6 +130,43 @@ class AgentMuseQuotaRow(BaseModel):
     quota: AgentMuseQuota | None = None
 
 
+class AgentMuseInviteReward(BaseModel):
+    """Reward copy returned after friends redeem an invite."""
+
+    title: str | None = None
+    body: str | None = None
+
+
+class AgentMuseInvite(BaseModel):
+    """One direct Muse account's native Hatch invite."""
+
+    agent_id: int
+    invite_state: str | None = None
+    code: str | None = None
+    invite_link: str | None = None
+    max_uses: int | None = None
+    use_count: int | None = None
+    uses_remaining: int | None = None
+    share_text: str | None = None
+    story_share_text: str | None = None
+    can_share_to_story: bool = False
+    has_redeemed_invite_code: bool = False
+    title: str | None = None
+    subtitle: str | None = None
+    reward: AgentMuseInviteReward | None = None
+
+
+class AgentMuseInviteRow(BaseModel):
+    """One row in the fleet-wide native invite overview."""
+
+    agent_id: int
+    handle: str
+    display_name: str
+    ok: bool
+    error_code: str | None = None
+    invite: AgentMuseInvite | None = None
+
+
 class AgentHealthCheckRequest(BaseModel):
     """Optional switches for the bulk VM health probe."""
 

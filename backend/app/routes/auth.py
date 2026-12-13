@@ -15,19 +15,17 @@ from app.core.exceptions import AppError, UnauthorizedError
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models import User
 from app.routes.deps import get_current_user
-from app.schemas.auth import ChangePasswordRequest, LoginData, LoginRequest, RegisterRequest, UserOut
+from app.schemas.auth import ChangePasswordRequest, LoginData, LoginRequest, UserOut
 from app.schemas.common import Data
-from app.services import invite_service, ticket_service
+from app.services import ticket_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 LOGIN_WINDOW_SECONDS = 60.0
 LOGIN_MAX_FAILURES = 10
 USER_MAX_FAILURES = 20
-REGISTER_MAX_FAILURES = 10
 _MAX_RATE_KEYS = 2048
 _login_failures: dict[str, list[float]] = defaultdict(list)
 _user_failures: dict[str, list[float]] = defaultdict(list)
-_register_failures: dict[str, list[float]] = defaultdict(list)
 
 
 def _is_trusted_proxy(host: str) -> bool:
@@ -76,13 +74,6 @@ def _check_login_rate(ip: str, username: str = "") -> None:
         raise HTTPException(status_code=429, detail="登录失败次数过多，请 1 分钟后再试")
 
 
-def _check_register_rate(ip: str) -> None:
-    """Limit invite-code guessing from one client IP."""
-    now = time.monotonic()
-    if len(_prune_bucket(_register_failures, ip, now)) >= REGISTER_MAX_FAILURES:
-        raise HTTPException(status_code=429, detail="注册尝试过多，请 1 分钟后再试")
-
-
 @router.post("/login", response_model=Data[LoginData])
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     """Verify credentials and issue a JWT access token."""
@@ -106,24 +97,6 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 class TicketRequest(BaseModel):
     purpose: Literal["ws", "download"] = "ws"
-
-
-@router.post("/register", response_model=Data[LoginData], status_code=201)
-def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> dict:
-    """Create an invite-only account and immediately issue its JWT."""
-    ip = _client_ip(request)
-    _check_register_rate(ip)
-    try:
-        user = invite_service.register_with_invite(
-            db, payload.username.strip(), payload.password, payload.invite_code
-        )
-    except AppError:
-        _register_failures[ip].append(time.monotonic())
-        raise
-    _register_failures.pop(ip, None)
-    token = create_access_token(str(user.id), user.role)
-    data = LoginData(access_token=token, user=UserOut.model_validate(user))
-    return {"data": data}
 
 
 @router.post("/ticket", response_model=Data[dict])
